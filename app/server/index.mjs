@@ -381,9 +381,16 @@ async function listDirectShowAudioDevices() {
     '-hide_banner', '-list_devices', 'true', '-f', 'dshow', '-i', 'dummy',
   ], { allowNonZero: true });
   const devices = [];
-  for (const line of stderr.split(/\r?\n/)) {
-    const m = line.match(/"([^"]+)"\s+\(audio\)/);
-    if (m && m[1]) devices.push(m[1]);
+  const lines = stderr.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/"([^"]+)"\s+\(audio\)/);
+    if (m && m[1]) {
+      let altName = null;
+      const nextLine = lines[i + 1] || '';
+      const mAlt = nextLine.match(/Alternative name\s+"([^"]+)"/i);
+      if (mAlt && mAlt[1]) altName = mAlt[1];
+      devices.push({ name: m[1], altName });
+    }
   }
   return devices;
 }
@@ -391,7 +398,7 @@ async function listDirectShowAudioDevices() {
 app.get('/api/audio/devices', async (req, res) => {
   try {
     const devices = await listDirectShowAudioDevices();
-    res.json({ ok: true, devices });
+    res.json({ ok: true, devices: devices.map((d) => d.name), details: devices });
   } catch (err) {
     res.json({ ok: false, devices: [], error: err.message });
   }
@@ -408,11 +415,9 @@ app.post('/api/projects/:id/voiceover/native/start', async (req, res) => {
     }
 
     const requested = String(req.body?.deviceName || '').trim();
-    // Match requested device name (handles Chromium prefixes like "Default - 麦克风阵列...")
-    let chosen = devices.find((d) => requested && (requested === d || requested.includes(d) || d.includes(requested)));
+    let chosen = devices.find((d) => requested && (requested === d.name || requested.includes(d.name) || d.name.includes(requested)));
     if (!chosen) {
-      // Prefer built-in mic array if present, else first available audio input
-      chosen = devices.find((d) => /麦克风阵列|Microphone Array|智音/i.test(d)) || devices[0];
+      chosen = devices.find((d) => /麦克风阵列|Microphone Array|智音/i.test(d.name)) || devices[0];
     }
 
     const cfg = loadConfig();
@@ -422,10 +427,13 @@ app.post('/api/projects/:id/voiceover/native/start', async (req, res) => {
     const wavPath = path.join(cfg.paths.media, `voiceover_${stamp}_${recId}.wav`);
     const displayName = req.body?.name?.trim() || `人声配音_${stamp}.wav`;
 
+    // Use pure-ASCII DirectShow Alternative name to completely avoid Windows UTF-8/® encoding bugs!
+    const dshowInput = `audio=${chosen.altName || chosen.name}`;
     const proc = spawn(ENGINE_PATHS.ffmpeg, [
       '-y',
       '-f', 'dshow',
-      '-i', `audio=${chosen}`,
+      '-audio_buffer_size', '50',
+      '-i', dshowInput,
       '-ac', '2',
       '-ar', '48000',
       '-c:a', 'pcm_s16le',
@@ -437,16 +445,15 @@ app.post('/api/projects/:id/voiceover/native/start', async (req, res) => {
     proc.stderr.on('data', (d) => { stderrBuf += d.toString(); });
     proc.on('close', () => { exitedEarly = true; });
 
-    // Wait 350ms to verify FFmpeg actually opened the hardware device cleanly
-    await new Promise((r) => setTimeout(r, 350));
+    await new Promise((r) => setTimeout(r, 400));
     if (exitedEarly) {
-      return res.status(500).json({ error: `打开麦克风「${chosen}」失败：${stderrBuf.slice(-300)}` });
+      return res.status(500).json({ error: `打开麦克风「${chosen.name}」失败：${stderrBuf.slice(-300)}` });
     }
 
     activeNativeRecordings.set(recId, {
       recId,
       projectId: project.id,
-      deviceName: chosen,
+      deviceName: chosen.name,
       wavPath,
       displayName,
       startTime: Math.max(0, Number(req.body?.startTime || 0)),
@@ -456,7 +463,7 @@ app.post('/api/projects/:id/voiceover/native/start', async (req, res) => {
       startedAt: Date.now(),
     });
 
-    res.json({ ok: true, recId, deviceName: chosen });
+    res.json({ ok: true, recId, deviceName: chosen.name });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
