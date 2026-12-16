@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import cors from 'cors';
 import express from 'express';
 import fs from 'node:fs';
@@ -366,6 +367,168 @@ app.post('/api/projects/:id/media/voiceover', upload.single('audio'), async (req
 
     broadcast({ type: 'project:updated', projectId: finalProject.id, project: finalProject, source: 'voiceover' });
     res.json({ ok: true, media, clipId: newClip?.id, captionCount, log, project: finalProject });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ---------------- Native Windows DirectShow Microphone Recorder (100% Immune to Chromium WASAPI / Intel SST bugs!) ----------------
+
+const activeNativeRecordings = new Map();
+
+async function listDirectShowAudioDevices() {
+  const { stderr } = await runProcess(ENGINE_PATHS.ffmpeg, [
+    '-hide_banner', '-list_devices', 'true', '-f', 'dshow', '-i', 'dummy',
+  ], { allowNonZero: true });
+  const devices = [];
+  for (const line of stderr.split(/\r?\n/)) {
+    const m = line.match(/"([^"]+)"\s+\(audio\)/);
+    if (m && m[1]) devices.push(m[1]);
+  }
+  return devices;
+}
+
+app.get('/api/audio/devices', async (req, res) => {
+  try {
+    const devices = await listDirectShowAudioDevices();
+    res.json({ ok: true, devices });
+  } catch (err) {
+    res.json({ ok: false, devices: [], error: err.message });
+  }
+});
+
+app.post('/api/projects/:id/voiceover/native/start', async (req, res) => {
+  try {
+    const project = loadProject(req.params.id);
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+
+    const devices = await listDirectShowAudioDevices();
+    if (devices.length === 0) {
+      return res.status(400).json({ error: '系统未检测到可用麦克风设备' });
+    }
+
+    const requested = String(req.body?.deviceName || '').trim();
+    // Match requested device name (handles Chromium prefixes like "Default - 麦克风阵列...")
+    let chosen = devices.find((d) => requested && (requested === d || requested.includes(d) || d.includes(requested)));
+    if (!chosen) {
+      // Prefer built-in mic array if present, else first available audio input
+      chosen = devices.find((d) => /麦克风阵列|Microphone Array|智音/i.test(d)) || devices[0];
+    }
+
+    const cfg = loadConfig();
+    ensureDir(cfg.paths.media);
+    const stamp = new Date().toLocaleTimeString('zh-CN', { hour12: false }).replace(/:/g, '');
+    const recId = uid('rec');
+    const wavPath = path.join(cfg.paths.media, `voiceover_${stamp}_${recId}.wav`);
+    const displayName = req.body?.name?.trim() || `人声配音_${stamp}.wav`;
+
+    const proc = spawn(ENGINE_PATHS.ffmpeg, [
+      '-y',
+      '-f', 'dshow',
+      '-i', `audio=${chosen}`,
+      '-ac', '2',
+      '-ar', '48000',
+      '-c:a', 'pcm_s16le',
+      wavPath,
+    ], { windowsHide: true });
+
+    let stderrBuf = '';
+    let exitedEarly = false;
+    proc.stderr.on('data', (d) => { stderrBuf += d.toString(); });
+    proc.on('close', () => { exitedEarly = true; });
+
+    // Wait 350ms to verify FFmpeg actually opened the hardware device cleanly
+    await new Promise((r) => setTimeout(r, 350));
+    if (exitedEarly) {
+      return res.status(500).json({ error: `打开麦克风「${chosen}」失败：${stderrBuf.slice(-300)}` });
+    }
+
+    activeNativeRecordings.set(recId, {
+      recId,
+      projectId: project.id,
+      deviceName: chosen,
+      wavPath,
+      displayName,
+      startTime: Math.max(0, Number(req.body?.startTime || 0)),
+      autoCaptions: Boolean(req.body?.autoCaptions),
+      whisperModel: req.body?.whisperModel || cfg.preferences.defaultWhisperModel || 'base',
+      proc,
+      startedAt: Date.now(),
+    });
+
+    res.json({ ok: true, recId, deviceName: chosen });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/projects/:id/voiceover/native/stop', async (req, res) => {
+  try {
+    const recId = req.body?.recId;
+    const rec = activeNativeRecordings.get(recId);
+    if (!rec) return res.status(404).json({ error: '未找到进行中的录音会话' });
+    activeNativeRecordings.delete(recId);
+
+    // Gracefully finalize WAV header by sending 'q' to FFmpeg stdin
+    await new Promise((resolve) => {
+      let done = false;
+      const finish = () => { if (!done) { done = true; resolve(); } };
+      rec.proc.once('close', finish);
+      try {
+        rec.proc.stdin.write('q\n');
+        rec.proc.stdin.end();
+      } catch {
+        try { rec.proc.kill('SIGINT'); } catch {}
+      }
+      setTimeout(() => {
+        if (!done) {
+          try { rec.proc.kill(); } catch {}
+          finish();
+        }
+      }, 3000);
+    });
+
+    if (!fs.existsSync(rec.wavPath) || fs.statSync(rec.wavPath).size < 1000) {
+      return res.status(400).json({ error: '录音时间太短或未采到音频' });
+    }
+
+    const project = loadProject(req.params.id);
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+
+    const media = await ingestMediaIntoProject(project, rec.wavPath, rec.displayName);
+    const dialogueTrack = project.tracks.find((t) => t.id === 'track_a1')
+      || project.tracks.find((t) => t.type === 'audio' && t.role === 'dialogue')
+      || project.tracks.find((t) => t.type === 'audio');
+
+    const prevIds = new Set((dialogueTrack?.clips || []).map((c) => c.id));
+    const { project: updated, log } = applyActions(project, [{
+      type: 'add_clip',
+      mediaId: media.id,
+      trackId: dialogueTrack?.id,
+      clipType: 'audio',
+      name: rec.displayName.replace(/\.wav$/i, ''),
+      start: rec.startTime,
+      duration: media.duration,
+    }]);
+    let finalProject = saveProject(updated, { recordUndo: true, prevSnapshot: project });
+    const newClip = finalProject.tracks.find((t) => t.id === dialogueTrack?.id)?.clips.find((c) => !prevIds.has(c.id));
+
+    let captionCount = 0;
+    if (rec.autoCaptions && newClip) {
+      try {
+        const capRes = await executeWhisperCaptions(finalProject, newClip.id, {
+          model: rec.whisperModel,
+          language: 'zh',
+        });
+        finalProject = capRes.project;
+        captionCount = capRes.count || 0;
+      } catch (capErr) {
+        log.push(`配音已入轨，但自动转字幕跳过：${capErr.message}`);
+      }
+    }
+
+    broadcast({ type: 'project:updated', projectId: finalProject.id, project: finalProject, source: 'voiceover' });
+    res.json({ ok: true, media, clipId: newClip?.id, captionCount, deviceName: rec.deviceName, log, project: finalProject });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

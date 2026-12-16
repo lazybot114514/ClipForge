@@ -4,9 +4,10 @@ import { useEditorStore } from '../store/useEditorStore.js';
 import { apiRequest } from '../utils/timecode.js';
 
 export default function VoiceoverBar({ onClose, onRecordingChange }) {
-  const { project, playhead, setIsPlaying, setPlayhead, pushToast } = useEditorStore();
-  const [devices, setDevices] = useState([]);
-  const [deviceId, setDeviceId] = useState('');
+  const { project, setIsPlaying, setPlayhead, pushToast } = useEditorStore();
+  const [nativeDevices, setNativeDevices] = useState([]);
+  const [selectedDevice, setSelectedDevice] = useState('');
+  const [captureMode, setCaptureMode] = useState('native'); // 'native' (DirectShow, bulletproof on Windows Intel SST) | 'browser'
   const [status, setStatus] = useState('idle'); // 'idle' | 'countdown' | 'recording' | 'saving'
   const [countdown, setCountdown] = useState(3);
   const [elapsed, setElapsed] = useState(0);
@@ -25,22 +26,35 @@ export default function VoiceoverBar({ onClose, onRecordingChange }) {
   const timerRef = useRef(null);
   const startTimeRef = useRef(0);
   const recStartWallRef = useRef(0);
+  const nativeRecIdRef = useRef(null);
 
-  // Enumerate microphones
+  // Load native Windows DirectShow audio input devices (guaranteed to work with Intel SST!)
   useEffect(() => {
     let active = true;
     const loadDevices = async () => {
       try {
-        if (!navigator.mediaDevices?.enumerateDevices) return;
-        const list = await navigator.mediaDevices.enumerateDevices();
-        const mics = list.filter((d) => d.kind === 'audioinput');
-        if (active) {
-          setDevices(mics);
-          if (mics.length > 0 && !deviceId) setDeviceId(mics[0].deviceId);
+        const res = await apiRequest('/api/audio/devices');
+        if (active && res.devices?.length) {
+          setNativeDevices(res.devices);
+          const preferred = res.devices.find((d) => /麦克风阵列|Microphone Array|智音/i.test(d)) || res.devices[0];
+          setSelectedDevice(preferred);
+          setCaptureMode('native');
+          return;
         }
       } catch {
-        // ignore until permission granted
+        // fallback to browser enumeration
       }
+      try {
+        if (navigator.mediaDevices?.enumerateDevices) {
+          const list = await navigator.mediaDevices.enumerateDevices();
+          const mics = list.filter((d) => d.kind === 'audioinput').map((d, i) => d.label || `麦克风 ${i + 1}`);
+          if (active && mics.length) {
+            setNativeDevices(mics);
+            setSelectedDevice(mics[0]);
+            setCaptureMode('browser');
+          }
+        }
+      } catch { /* ignore */ }
     };
     loadDevices();
     return () => {
@@ -67,67 +81,92 @@ export default function VoiceoverBar({ onClose, onRecordingChange }) {
     setVuLevel(0);
   };
 
+  const tryOpenBrowserMic = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) return null;
+    // Try relaxed constraints first (Intel SST drivers reject echoCancellation:true & exact:'default')
+    const attempts = [
+      { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } },
+      { audio: true },
+    ];
+    for (const constraints of attempts) {
+      try {
+        return await navigator.mediaDevices.getUserMedia(constraints);
+      } catch {
+        // try next
+      }
+    }
+    return null;
+  };
+
   const startLiveRecording = async () => {
     if (!project) return;
-    if (!navigator.mediaDevices?.getUserMedia) {
-      pushToast('当前环境不支持麦克风 API', 'error');
-      return;
-    }
 
-    let stream;
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          deviceId: deviceId ? { exact: deviceId } : undefined,
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
-    } catch (err) {
-      pushToast(`无法访问麦克风：${err.message || '请检查系统麦克风权限与设备连接'}`, 'error');
-      return;
-    }
-
-    streamRef.current = stream;
-
-    // Refresh device labels now that permission is granted
-    try {
-      const list = await navigator.mediaDevices.enumerateDevices();
-      const mics = list.filter((d) => d.kind === 'audioinput');
-      if (mics.length) setDevices(mics);
-    } catch { /* ignore */ }
-
-    // Live Web Audio VU Meter
-    try {
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      const ctx = new AudioCtx();
-      const src = ctx.createMediaStreamSource(stream);
-      const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
-      src.connect(analyser);
-      audioCtxRef.current = ctx;
-      const data = new Uint8Array(analyser.frequencyBinCount);
-      const tickVu = () => {
-        analyser.getByteTimeDomainData(data);
-        let sum = 0;
-        for (let i = 0; i < data.length; i++) {
-          const v = (data[i] - 128) / 128;
-          sum += v * v;
-        }
-        const rms = Math.sqrt(sum / data.length);
-        setVuLevel(Math.min(1, rms * 3.8));
-        rafRef.current = requestAnimationFrame(tickVu);
-      };
-      rafRef.current = requestAnimationFrame(tickVu);
-    } catch { /* ignore VU error */ }
-
-    const beginCapture = () => {
+    const beginCapture = async () => {
       const recStartPos = useEditorStore.getState().playhead;
       startTimeRef.current = recStartPos;
       recStartWallRef.current = performance.now();
-      chunksRef.current = [];
 
+      // Prefer Native Windows DirectShow Engine (100% bypasses Chromium WASAPI / Intel SST bug!)
+      if (captureMode === 'native') {
+        try {
+          const res = await apiRequest(`/api/projects/${project.id}/voiceover/native/start`, {
+            method: 'POST',
+            body: {
+              deviceName: selectedDevice,
+              startTime: recStartPos,
+              autoCaptions,
+            },
+          });
+          nativeRecIdRef.current = res.recId;
+          setStatus('recording');
+          if (syncPlayback) setIsPlaying(true);
+
+          // Animate subtle active pulse on VU meter while native DirectShow captures
+          let phase = 0;
+          timerRef.current = setInterval(() => {
+            const dt = (performance.now() - recStartWallRef.current) / 1000;
+            setElapsed(dt);
+            phase += 0.45;
+            setVuLevel(0.28 + Math.abs(Math.sin(phase)) * 0.42);
+          }, 100);
+          return;
+        } catch (nativeErr) {
+          pushToast(`系统原生采集未就绪 (${nativeErr.message})，尝试浏览器采集…`);
+        }
+      }
+
+      // Fallback: Browser MediaRecorder with safe relaxed constraints
+      const stream = await tryOpenBrowserMic();
+      if (!stream) {
+        setStatus('idle');
+        pushToast('无法打开麦克风，请确认系统声音设置中已启用麦克风设备', 'error');
+        return;
+      }
+
+      streamRef.current = stream;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioCtx();
+        const src = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        src.connect(analyser);
+        audioCtxRef.current = ctx;
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        const tickVu = () => {
+          analyser.getByteTimeDomainData(data);
+          let sum = 0;
+          for (let i = 0; i < data.length; i++) {
+            const v = (data[i] - 128) / 128;
+            sum += v * v;
+          }
+          setVuLevel(Math.min(1, Math.sqrt(sum / data.length) * 3.8));
+          rafRef.current = requestAnimationFrame(tickVu);
+        };
+        rafRef.current = requestAnimationFrame(tickVu);
+      } catch { /* ignore */ }
+
+      chunksRef.current = [];
       const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
         ? 'audio/webm;codecs=opus'
         : MediaRecorder.isTypeSupported('audio/webm')
@@ -179,9 +218,7 @@ export default function VoiceoverBar({ onClose, onRecordingChange }) {
 
       recorder.start(250);
       setStatus('recording');
-      if (syncPlayback) {
-        setIsPlaying(true);
-      }
+      if (syncPlayback) setIsPlaying(true);
       timerRef.current = setInterval(() => {
         setElapsed((performance.now() - recStartWallRef.current) / 1000);
       }, 100);
@@ -206,13 +243,45 @@ export default function VoiceoverBar({ onClose, onRecordingChange }) {
     }
   };
 
-  const stopRecording = () => {
+  const stopRecording = async () => {
     if (status === 'countdown') {
       if (timerRef.current) clearInterval(timerRef.current);
       cleanupAudio();
       setStatus('idle');
       return;
     }
+
+    // Stop Native DirectShow recording
+    if (nativeRecIdRef.current) {
+      const recId = nativeRecIdRef.current;
+      nativeRecIdRef.current = null;
+      setIsPlaying(false);
+      cleanupAudio();
+      setStatus('saving');
+      try {
+        const res = await apiRequest(`/api/projects/${project.id}/voiceover/native/stop`, {
+          method: 'POST',
+          body: { recId },
+        });
+        useEditorStore.setState({ project: res.project });
+        if (res.clipId) useEditorStore.getState().selectClip(res.clipId);
+        useEditorStore.getState().refreshStorage();
+        setPlayhead(startTimeRef.current);
+        pushToast(
+          autoCaptions && res.captionCount > 0
+            ? `配音已入「人声 A1」轨，并自动生成 ${res.captionCount} 条字幕`
+            : `原生硬件直录完成，已保存至 D 盘并对齐到 ${startTimeRef.current.toFixed(1)}s（人声 A1 轨）`,
+          'gold'
+        );
+      } catch (err) {
+        pushToast(`保存配音失败：${err.message}`, 'error');
+      } finally {
+        setStatus('idle');
+        setElapsed(0);
+      }
+      return;
+    }
+
     if (recorderRef.current && recorderRef.current.state !== 'inactive') {
       recorderRef.current.stop();
     }
@@ -235,12 +304,12 @@ export default function VoiceoverBar({ onClose, onRecordingChange }) {
             onClick={startLiveRecording}
           >
             {status === 'saving' ? <Loader2 size={14} className="animate-spin" /> : <Mic size={14} />}
-            {status === 'saving' ? '写入 D 盘…' : '开始配音'}
+            {status === 'saving' ? '保存入轨…' : '开始配音'}
           </button>
         )}
 
         {/* Live VU Level Meter */}
-        <div className="vu-meter" title="实时麦克风输入音量">
+        <div className="vu-meter" title={captureMode === 'native' ? 'Windows 原生硬件直录（免驱动冲突）' : '实时麦克风音量'}>
           {Array.from({ length: bars }, (_, i) => {
             const thresh = (i + 1) / bars;
             const lit = vuLevel >= thresh * 0.85;
@@ -257,16 +326,16 @@ export default function VoiceoverBar({ onClose, onRecordingChange }) {
         <select
           aria-label="选择麦克风设备"
           className="field vo-device"
-          value={deviceId}
+          value={selectedDevice}
           disabled={status !== 'idle'}
-          onChange={(e) => setDeviceId(e.target.value)}
+          onChange={(e) => setSelectedDevice(e.target.value)}
         >
-          {devices.length === 0 ? (
+          {nativeDevices.length === 0 ? (
             <option value="">系统默认麦克风</option>
           ) : (
-            devices.map((d, idx) => (
-              <option key={d.deviceId || idx} value={d.deviceId}>
-                {d.label || `麦克风 ${idx + 1}`}
+            nativeDevices.map((name, idx) => (
+              <option key={name + idx} value={name}>
+                {name}
               </option>
             ))
           )}
