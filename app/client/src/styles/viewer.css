@@ -1,0 +1,66 @@
+.viewer { flex: 1; min-width: 0; container: viewer / inline-size; }
+.viewer-top { padding-right: 10px; }
+.view-options, .play-cluster, .player-right { display: flex; align-items: center; }
+.view-options { gap: 3px; }
+.view-options .tool-button { min-height: 31px; height: 31px; padding: 0 10px; gap: 6px; }
+.view-options .tool-button.is-on { background: transparent; color: var(--active); }
+.view-options .tool-button.is-on:hover { background: var(--active-dim); }
+.view-options .divider { margin-inline: 3px; height: 15px; }
+.stage { flex: 1; min-height: 0; position: relative; margin: 1px 14px 0; display: grid; place-items: center; container-type: size; }
+.video-frame {
+  width: min(100cqw, 100cqh * var(--frame-ratio)); aspect-ratio: var(--frame-ratio);
+  max-width: 100%; max-height: 100%; overflow: hidden; display: grid; place-items: center;
+  position: relative; background: black; box-shadow: 0 1px 4px #0002;
+}
+.video-frame canvas { display: block; width: 100%; height: 100%; object-fit: contain; touch-action: none; }
+.video-frame canvas.movable { cursor: move; }
+.empty-frame { position: absolute; inset: 0; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: #35383d; }
+.empty-frame span { font-size: 17px; font-weight: 600; letter-spacing: -.6px; }
+.empty-frame svg { max-width: 22%; max-height: 27%; }
+.speed-overlay { position: absolute; top: 12px; right: 15px; border-radius: 5px; background: #090b0dbb; padding: 3px 10px; color: white; }
+.scrub-zone { padding: 4px 17px 0; flex-shrink: 0; }
+.player-scrub, .zoom-range { appearance: none; height: 16px; display: block; width: 100%; background: transparent; border: 0; }
+.player-scrub::-webkit-slider-runnable-track, .zoom-range::-webkit-slider-runnable-track {
+  height: 3px; border-radius: 3px; background: linear-gradient(to right, var(--active) 0 var(--progress), #ffffff26 var(--progress) 100%);
+}
+.player-scrub::-webkit-slider-thumb, .zoom-range::-webkit-slider-thumb {
+  appearance: none; width: 11px; height: 11px; margin-top: -4px; border-radius: 50%; background: #eef1f5;
+  box-shadow: 0 1px 3px #0002;
+}
+.player-scrub::-webkit-slider-thumb { width: 9px; height: 9px; margin-top: -3px; }
+.player-scrub:hover::-webkit-slider-thumb { background: var(--active); }
+.transport { height: 44px; padding: 0 9px 6px 17px; display: grid; align-items: center; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); flex-shrink: 0; }
+.player-time { display: flex; align-items: baseline; line-height: 1.3; gap: 8px; color: var(--quiet); white-space: nowrap; font-size: 14px; }
+.player-time .accent { font-size: 15px; font-weight: 600; }
+.time-slash { color: #777f89; }
+.player-right { justify-self: end; }
+.preview-meta { font-size: 12px; color: var(--quiet); margin-right: 9px; }
+.play-cluster { justify-content: center; }
+.play-cluster .tool-button { width: 36px; min-width: 36px; padding: 0; }
+.play-cluster .play { color: var(--ink); width: 41px; }
+.play-cluster .play svg.lucide-play { margin-left: 2px; }
+.viewer:fullscreen { border-radius: 0; width: 100vw; height: 100vh; background: #0a0a0c; }
+.viewer:fullscreen .stage { margin: 0; }
+@container viewer (max-width: 662px) {
+  .jump, .preview-meta { display: none; }
+  .player-time { font-size: 12px; gap: 6px; }
+  .player-time .accent { font-size: 14px; }
+}
+@container viewer (max-width: 514px) {
+  .player-time { flex-direction: column; gap: 0; }
+  .time-slash, .view-options .tool-button span { display: none; }
+  .player-time .accent { font-size: 13px; }
+  .transport { padding-inline: 12px 4px; }
+  .view-options .tool-button { padding: 0 7px; min-width: 32px; }
+  .stage { margin-inline: 8px; }
+  .scrub-zone { padding-inline: 11px; }
+}
+@container viewer (max-width: 353px) {
+  .player-right .tool-button { min-width: 30px; width: 30px; }
+  .play-cluster .tool-button { min-width: 29px; width: 29px; }
+  .player-time .accent { font-size: 12px; }
+}
+@media (max-height: 735px) {
+  .transport { height: 40px; padding-bottom: 3px; }
+  .scrub-zone { padding-top: 1px; }
+}

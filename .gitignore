@@ -1,0 +1,16 @@
+# Dependencies & virtualenvs
+node_modules/
+engine/
+
+# User data, media, cache, proxies, models, exports & secrets (config.json may contain API keys)
+data/
+release/
+share/
+
+# Build artifacts & local logs
+app/client/dist/
+*.log
+*.lnk
+TASK.md
+.DS_Store
+Thumbs.db
