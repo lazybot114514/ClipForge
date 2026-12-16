@@ -21,6 +21,15 @@
       "assets/**/*",
       "package.json"
     ],
+    "extraFiles": [
+      {
+        "from": "portable",
+        "to": ".",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
     "extraResources": [
       {
         "from": "../server",
