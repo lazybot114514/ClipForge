@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Frame, Gauge, Maximize, Minimize, Pause, Play, SkipBack, SkipForward, StepBack, StepForward, Volume2, VolumeX, Zap,
+  Frame, Gauge, Maximize, Mic, Minimize, Pause, Play, SkipBack, SkipForward, StepBack, StepForward, Volume2, VolumeX, Zap,
 } from 'lucide-react';
 import { useEditorStore } from '../store/useEditorStore.js';
 import { formatTimecode, interpolateKeyframes } from '../utils/timecode.js';
 import { durationOf, findSelection, togglePlayback, stepFrame } from '../utils/editor.js';
 import { getGPUProcessor } from '../utils/gpuRenderer.js';
-import { AspectPicker, Brand, IconButton } from './Controls.jsx';
+import { AspectPicker, Brand, FpsPicker, IconButton } from './Controls.jsx';
+import VoiceoverBar from './VoiceoverBar.jsx';
 
 function hexToRgb(hex = '#00ff00') {
   const c = hex.replace('#', '');
@@ -39,9 +40,12 @@ export default function MonitorCanvas() {
   const mediaElementsRef = useRef(new Map()); // key: `${clipId}_${proxy}` -> HTMLVideoElement | HTMLImageElement | HTMLAudioElement
   const offscreenRef = useRef(null);
   const [monitorMuted, setMonitorMuted] = useState(false);
+  const [voiceoverOpen, setVoiceoverOpen] = useState(false);
+  const [recordingMute, setRecordingMute] = useState(false);
   const [frameTick, setFrameTick] = useState(0);
   const gpuProcessor = useMemo(() => getGPUProcessor(), []);
   const [useGPU, setUseGPU] = useState(() => getGPUProcessor().ready);
+  const effectiveMuted = monitorMuted || recordingMute;
 
   const fps = project?.settings?.fps || 30;
   const projW = project?.settings?.width || 1920;
@@ -208,7 +212,7 @@ export default function MonitorCanvas() {
           }
           const duckFactor = duckEnabled && track.role === 'music' && dialogueActive ? 0.25 : 1;
           const baseVol = Math.max(0, Math.min(1, ((clip.audio?.volume ?? 100) / 100) * duckFactor));
-          el.muted = monitorMuted || track.muted || Boolean(clip.audio?.muted) || !isPlaying;
+          el.muted = effectiveMuted || track.muted || Boolean(clip.audio?.muted) || !isPlaying;
           el.volume = baseVol;
           el.playbackRate = Math.max(0.25, Math.min(4, Math.abs(speed * (shuttleRate || 1))));
           if (isPlaying && !clip.reversed && el.paused && el.readyState >= 2) {
@@ -500,7 +504,7 @@ export default function MonitorCanvas() {
     }
 
     ctx.restore();
-  }, [project, playhead, isPlaying, shuttleRate, selectedClipId, useProxy, useGPU, gpuProcessor, showSafeZone, monitorMuted, mediaMap, projW, projH, frameTick]);
+  }, [project, playhead, isPlaying, shuttleRate, selectedClipId, useProxy, useGPU, gpuProcessor, showSafeZone, effectiveMuted, mediaMap, projW, projH, frameTick]);
 
   // Direct-on-Canvas drag to reposition selected clip!
   const handleCanvasPointerDown = (e) => {
@@ -617,11 +621,31 @@ export default function MonitorCanvas() {
         <IconButton className="jump" label="跳到结尾" shortcut="End" icon={SkipForward} size={16} onClick={() => seek(totalDuration)}/>
       </div>
       <div className="player-right">
-        <span className="preview-meta" title={`${projW} × ${projH}`}>{fps} fps</span>
+        <FpsPicker
+          value={fps}
+          disabled={!project}
+          onChange={(newFps) => executeActions([{ type: 'set_fps', fps: newFps }])}
+        />
+        <IconButton
+          icon={Mic}
+          size={17}
+          label="实时跟画配音 (麦克风录音)"
+          active={voiceoverOpen}
+          onClick={() => setVoiceoverOpen((v) => !v)}
+        />
         <IconButton icon={monitorMuted ? VolumeX : Volume2} label={monitorMuted ? '取消预览静音' : '预览静音'} active={monitorMuted}
           onClick={() => setMonitorMuted(v => !v)}/>
         <IconButton icon={expanded ? Minimize : Maximize} label={expanded ? '退出全屏预览' : '全屏预览'} onClick={toggleExpand}/>
       </div>
     </footer>
+    {voiceoverOpen && (
+      <VoiceoverBar
+        onClose={() => {
+          setRecordingMute(false);
+          setVoiceoverOpen(false);
+        }}
+        onRecordingChange={setRecordingMute}
+      />
+    )}
   </section>;
 }

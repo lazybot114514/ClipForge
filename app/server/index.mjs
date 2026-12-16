@@ -161,6 +161,9 @@ app.post('/api/projects', (req, res) => {
     proj.settings.width = ASPECT_PRESETS[req.body.aspectRatio].width;
     proj.settings.height = ASPECT_PRESETS[req.body.aspectRatio].height;
   }
+  if ([24, 25, 30, 50, 60, 120].includes(Number(req.body?.fps))) {
+    proj.settings.fps = Number(req.body.fps);
+  }
   saveProject(proj);
   res.json({ project: proj });
 });
@@ -298,6 +301,71 @@ app.post('/api/projects/:id/media/upload', upload.array('files', 20), async (req
     }
     broadcast({ type: 'project:updated', projectId: project.id, project, source: 'upload' });
     res.json({ ok: true, media: ingested, project });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Live Voiceover Microphone Recording -> transcode to lossless 48kHz WAV on D drive & drop onto Dialogue Track A1!
+app.post('/api/projects/:id/media/voiceover', upload.single('audio'), async (req, res) => {
+  try {
+    const project = loadProject(req.params.id);
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+    if (!req.file) return res.status(400).json({ error: '未收到录音音频数据' });
+
+    const cfg = loadConfig();
+    const startTime = Math.max(0, Number(req.body?.startTime || 0));
+    const autoCaptions = req.body?.autoCaptions === 'true' || req.body?.autoCaptions === true;
+    const stamp = new Date().toLocaleTimeString('zh-CN', { hour12: false }).replace(/:/g, '');
+    const displayName = req.body?.name?.trim() || `人声配音_${stamp}.wav`;
+    const wavPath = path.join(cfg.paths.media, `voiceover_${stamp}_${uid('vo')}.wav`);
+
+    // Transcode incoming browser webm/ogg/wav recording to clean 48kHz stereo PCM WAV on D drive
+    await runProcess(ENGINE_PATHS.ffmpeg, [
+      '-y',
+      '-i', req.file.path,
+      '-vn',
+      '-ac', '2',
+      '-ar', '48000',
+      '-c:a', 'pcm_s16le',
+      wavPath,
+    ]);
+    fs.rmSync(req.file.path, { force: true });
+
+    const media = await ingestMediaIntoProject(project, wavPath, displayName);
+    const dialogueTrack = project.tracks.find((t) => t.id === 'track_a1')
+      || project.tracks.find((t) => t.type === 'audio' && t.role === 'dialogue')
+      || project.tracks.find((t) => t.type === 'audio');
+
+    const prevIds = new Set((dialogueTrack?.clips || []).map((c) => c.id));
+    const { project: updated, log } = applyActions(project, [{
+      type: 'add_clip',
+      mediaId: media.id,
+      trackId: dialogueTrack?.id,
+      clipType: 'audio',
+      name: displayName.replace(/\.wav$/i, ''),
+      start: startTime,
+      duration: media.duration,
+    }]);
+    let finalProject = saveProject(updated, { recordUndo: true, prevSnapshot: project });
+    const newClip = finalProject.tracks.find((t) => t.id === dialogueTrack?.id)?.clips.find((c) => !prevIds.has(c.id));
+
+    let captionCount = 0;
+    if (autoCaptions && newClip) {
+      try {
+        const capRes = await executeWhisperCaptions(finalProject, newClip.id, {
+          model: req.body?.whisperModel || cfg.preferences.defaultWhisperModel || 'base',
+          language: 'zh',
+        });
+        finalProject = capRes.project;
+        captionCount = capRes.count || 0;
+      } catch (capErr) {
+        log.push(`配音已入轨，但自动转字幕跳过：${capErr.message}`);
+      }
+    }
+
+    broadcast({ type: 'project:updated', projectId: finalProject.id, project: finalProject, source: 'voiceover' });
+    res.json({ ok: true, media, clipId: newClip?.id, captionCount, log, project: finalProject });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

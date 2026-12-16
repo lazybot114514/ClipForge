@@ -84,12 +84,31 @@ export function MenuItem({ icon: Icon, children, hotkey, selected, ...props }) {
   </button>;
 }
 
+export const FPS_OPTIONS = [
+  [24, '电影感'],
+  [25, 'PAL 电视'],
+  [30, '标准流畅'],
+  [50, '高帧 PAL'],
+  [60, '丝滑高帧'],
+  [120, '超高帧 / 慢动作'],
+];
+
 export function AspectPicker({ value, onChange, disabled, align = 'right' }) {
   return <Menu label="画面比例" align={align} width={174} disabled={disabled}
     className="aspect-menu" trigger={<>{value}<ChevronDown size={14}/></>}>
     {ASPECTS.map(([ratio, name]) => <MenuItem key={ratio} selected={value === ratio}
       onClick={() => { if (value !== ratio) onChange(ratio); }}>
       <span className="ratio-value">{ratio}</span>{name}
+    </MenuItem>)}
+  </Menu>;
+}
+
+export function FpsPicker({ value = 30, onChange, disabled, align = 'right' }) {
+  return <Menu label="项目帧率" align={align} width={192} disabled={disabled}
+    className="aspect-menu fps-menu" trigger={<>{value} fps<ChevronDown size={13}/></>}>
+    {FPS_OPTIONS.map(([fps, name]) => <MenuItem key={fps} selected={Number(value) === fps}
+      onClick={() => { if (Number(value) !== fps) onChange(fps); }}>
+      <span className="ratio-value">{fps} fps</span>{name}
     </MenuItem>)}
   </Menu>;
 }

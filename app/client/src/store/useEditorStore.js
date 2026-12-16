@@ -144,10 +144,10 @@ export const useEditorStore = create((set, get) => ({
     set({ project: res.project, playhead: 0, isPlaying: false, selectedClipId: null });
   },
 
-  createProject: async (name, aspectRatio = '16:9') => {
+  createProject: async (name, aspectRatio = '16:9', fps = 30) => {
     const res = await apiRequest('/api/projects', {
       method: 'POST',
-      body: { name, aspectRatio },
+      body: { name, aspectRatio, fps },
     });
     const listRes = await apiRequest('/api/projects');
     set({ project: res.project, projectsList: listRes.projects, playhead: 0, selectedClipId: null });

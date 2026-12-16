@@ -272,6 +272,16 @@ export function applyActions(project, actions = []) {
         break;
       }
 
+      case 'set_fps': {
+        const allowed = [24, 25, 30, 50, 60, 120];
+        const fps = Number(action.fps);
+        if (allowed.includes(fps)) {
+          next.settings.fps = fps;
+          log.push(`项目帧率已切换为 ${fps} fps`);
+        }
+        break;
+      }
+
       case 'add_track': {
         const tType = action.trackType || 'video';
         const prefix = tType === 'video' ? 'V' : tType === 'audio' ? 'A' : tType === 'text' ? 'T' : 'FX';

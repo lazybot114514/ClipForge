@@ -64,3 +64,67 @@
   .transport { height: 40px; padding-bottom: 3px; }
   .scrub-zone { padding-top: 1px; }
 }
+
+/* Live Voiceover Bar */
+.voiceover-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px var(--pad);
+  background: var(--sunken);
+  border-top: 1px solid var(--seam);
+  flex-shrink: 0;
+}
+.vo-left, .vo-options {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.vo-device {
+  width: 155px;
+  min-height: 30px;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+.vu-meter {
+  display: flex;
+  align-items: center;
+  gap: 2.5px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 5px;
+  background: var(--desk);
+  border: 1px solid var(--seam);
+}
+.vu-seg {
+  width: 4px;
+  height: 10px;
+  border-radius: 1.5px;
+  background: #2e323a;
+  transition: background-color 60ms linear;
+}
+.vu-seg.lit { background: var(--active); }
+.vu-seg.hot { background: var(--danger); }
+.vo-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--sub);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.vo-options input[type="checkbox"] {
+  accent-color: var(--active);
+  margin: 0;
+}
+.fps-menu {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 7px;
+}

@@ -8,7 +8,7 @@ import { useEditorStore } from '../store/useEditorStore.js';
 import { durationOf, findSelection } from '../utils/editor.js';
 import { formatTimecode } from '../utils/timecode.js';
 import PrecisionSlider from './PrecisionSlider.jsx';
-import { AspectPicker, IconButton, Switch } from './Controls.jsx';
+import { AspectPicker, FpsPicker, IconButton, Switch } from './Controls.jsx';
 
 const transform = [
   ['scale','缩放',10,300,1,100,'%'], ['x','位置 X',-100,100,.5,0,'%'],
@@ -58,7 +58,7 @@ function ProjectInfo({ project, executeActions }) {
         <dl className="info-list">
           <div><dt>画面比例</dt><dd><AspectPicker value={settings.aspectRatio} onChange={aspectRatio => executeActions([{type:'set_aspect_ratio',aspectRatio}])}/></dd></div>
           <div><dt>分辨率</dt><dd>{settings.width} × {settings.height}</dd></div>
-          <div><dt>帧率</dt><dd>{settings.fps} fps</dd></div>
+          <div><dt>帧率</dt><dd><FpsPicker value={settings.fps} onChange={fps => executeActions([{type:'set_fps',fps}])}/></dd></div>
           <div><dt>总时长</dt><dd className="mono">{formatTimecode(length, settings.fps)}</dd></div>
         </dl>
         <div className="project-audio"><h3>全局音频</h3><Ducking project={project} onAction={executeActions}/></div>

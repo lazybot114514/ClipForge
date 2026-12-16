@@ -94,8 +94,11 @@ export function ExportModal({ onClose }) {
           <label className="dlg-label" htmlFor="cf-exp-fps">帧率</label>
           <select id="cf-exp-fps" value={fps} onChange={(e) => setFps(Number(e.target.value))} className="field">
             <option value={24}>24 fps (电影感)</option>
+            <option value={25}>25 fps (PAL)</option>
             <option value={30}>30 fps (标准)</option>
-            <option value={60}>60 fps (高帧流畅)</option>
+            <option value={50}>50 fps (流畅 PAL)</option>
+            <option value={60}>60 fps (高帧丝滑)</option>
+            <option value={120}>120 fps (超高帧/电竞)</option>
           </select>
         </div>
         <div className="dlg-field">
@@ -487,6 +490,7 @@ export function ProjectModal({ onClose }) {
   const { createProject } = useEditorStore();
   const [name, setName] = useState('');
   const [ratio, setRatio] = useState('16:9');
+  const [fps, setFps] = useState(60);
   const [creating, setCreating] = useState(false);
 
   const handleSubmit = async (e) => {
@@ -494,7 +498,7 @@ export function ProjectModal({ onClose }) {
     if (creating) return;
     setCreating(true);
     try {
-      await createProject(name.trim() || `新项目 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}`, ratio);
+      await createProject(name.trim() || `新项目 ${new Date().toLocaleTimeString('zh-CN', { hour12: false })}`, ratio, fps);
       onClose();
     } finally {
       setCreating(false);
@@ -544,6 +548,16 @@ export function ProjectModal({ onClose }) {
               </button>
             ))}
           </div>
+        </div>
+
+        <div className="dlg-field">
+          <label className="dlg-label" htmlFor="cf-proj-fps">项目帧率</label>
+          <select id="cf-proj-fps" value={fps} onChange={(e) => setFps(Number(e.target.value))} className="field">
+            <option value={24}>24 fps (电影感)</option>
+            <option value={30}>30 fps (标准)</option>
+            <option value={60}>60 fps (高帧丝滑 · 推荐)</option>
+            <option value={120}>120 fps (超高帧)</option>
+          </select>
         </div>
       </form>
     </Modal>

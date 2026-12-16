@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, shell, dialog } = require('electron');
+const { app, BrowserWindow, Menu, shell, dialog, session } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -244,6 +244,17 @@ function createWindow(port) {
 app.whenReady().then(async () => {
   try {
     logBoot('app ready');
+    // Grant microphone / media permission for local ClipForge voiceover recording
+    session.defaultSession.setPermissionCheckHandler((webContents, permission) => {
+      if (['media', 'audioCapture', 'microphone'].includes(permission)) return true;
+      return true;
+    });
+    session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+      if (['media', 'audioCapture', 'microphone', 'fullscreen'].includes(permission)) {
+        return callback(true);
+      }
+      callback(false);
+    });
     const port = await ensureBackendRunning();
     createWindow(port);
     logBoot('window created');
