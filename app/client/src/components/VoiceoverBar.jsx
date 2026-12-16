@@ -4,10 +4,11 @@ import { useEditorStore } from '../store/useEditorStore.js';
 import { apiRequest } from '../utils/timecode.js';
 
 export default function VoiceoverBar({ onClose, onRecordingChange }) {
+  const isDesktopApp = Boolean(typeof window !== 'undefined' && window.clipforgeDesktop?.isDesktop);
   const { project, setIsPlaying, setPlayhead, pushToast } = useEditorStore();
   const [nativeDevices, setNativeDevices] = useState([]);
   const [selectedDevice, setSelectedDevice] = useState('');
-  const [captureMode, setCaptureMode] = useState('native'); // 'native' (DirectShow, bulletproof on Windows Intel SST) | 'browser'
+  const [captureMode, setCaptureMode] = useState(isDesktopApp ? 'native' : 'browser'); // browser mode uses Chrome/Edge standard mic API first
   const [status, setStatus] = useState('idle'); // 'idle' | 'countdown' | 'recording' | 'saving'
   const [countdown, setCountdown] = useState(3);
   const [elapsed, setElapsed] = useState(0);
@@ -28,40 +29,56 @@ export default function VoiceoverBar({ onClose, onRecordingChange }) {
   const recStartWallRef = useRef(0);
   const nativeRecIdRef = useRef(null);
 
-  // Load native Windows DirectShow audio input devices (guaranteed to work with Intel SST!)
+  // Load available audio input devices (prefer browser enumeration in Chrome/Edge, native DirectShow in Electron)
   useEffect(() => {
     let active = true;
     const loadDevices = async () => {
+      if (!isDesktopApp) {
+        try {
+          if (navigator.mediaDevices?.enumerateDevices) {
+            const list = await navigator.mediaDevices.enumerateDevices();
+            const mics = list.filter((d) => d.kind === 'audioinput').map((d, i) => d.label || `系统麦克风 ${i + 1}`);
+            if (active && mics.length) {
+              setNativeDevices(mics);
+              const preferred = mics.find((d) => /麦克风阵列|Microphone Array|智音/i.test(d)) || mics[0];
+              setSelectedDevice(preferred);
+              setCaptureMode('browser');
+            }
+          }
+        } catch { /* ignore */ }
+      }
       try {
         const res = await apiRequest('/api/audio/devices');
         if (active && res.devices?.length) {
           setNativeDevices(res.devices);
           const preferred = res.devices.find((d) => /麦克风阵列|Microphone Array|智音/i.test(d)) || res.devices[0];
           setSelectedDevice(preferred);
-          setCaptureMode('native');
+          setCaptureMode(isDesktopApp ? 'native' : 'browser');
           return;
         }
       } catch {
-        // fallback to browser enumeration
+        // ignore
       }
-      try {
-        if (navigator.mediaDevices?.enumerateDevices) {
-          const list = await navigator.mediaDevices.enumerateDevices();
-          const mics = list.filter((d) => d.kind === 'audioinput').map((d, i) => d.label || `麦克风 ${i + 1}`);
-          if (active && mics.length) {
-            setNativeDevices(mics);
-            setSelectedDevice(mics[0]);
-            setCaptureMode('browser');
+      if (isDesktopApp) {
+        try {
+          if (navigator.mediaDevices?.enumerateDevices) {
+            const list = await navigator.mediaDevices.enumerateDevices();
+            const mics = list.filter((d) => d.kind === 'audioinput').map((d, i) => d.label || `麦克风 ${i + 1}`);
+            if (active && mics.length) {
+              setNativeDevices(mics);
+              setSelectedDevice(mics[0]);
+              setCaptureMode('browser');
+            }
           }
-        }
-      } catch { /* ignore */ }
+        } catch { /* ignore */ }
+      }
     };
     loadDevices();
     return () => {
       active = false;
       cleanupAudio();
     };
-  }, []);
+  }, [isDesktopApp]);
 
   useEffect(() => {
     onRecordingChange?.(status === 'recording' && muteMonitor);
@@ -106,40 +123,57 @@ export default function VoiceoverBar({ onClose, onRecordingChange }) {
       startTimeRef.current = recStartPos;
       recStartWallRef.current = performance.now();
 
-      // Prefer Native Windows DirectShow Engine (100% bypasses Chromium WASAPI / Intel SST bug!)
+      const startNativeCapture = async () => {
+        const res = await apiRequest(`/api/projects/${project.id}/voiceover/native/start`, {
+          method: 'POST',
+          body: {
+            deviceName: selectedDevice,
+            startTime: recStartPos,
+            autoCaptions,
+          },
+        });
+        nativeRecIdRef.current = res.recId;
+        setStatus('recording');
+        if (syncPlayback) setIsPlaying(true);
+
+        let phase = 0;
+        timerRef.current = setInterval(() => {
+          const dt = (performance.now() - recStartWallRef.current) / 1000;
+          setElapsed(dt);
+          phase += 0.45;
+          setVuLevel(0.28 + Math.abs(Math.sin(phase)) * 0.42);
+        }, 100);
+      };
+
+      // Desktop app: prefer native DirectShow first, silently fallback to browser capture
       if (captureMode === 'native') {
         try {
-          const res = await apiRequest(`/api/projects/${project.id}/voiceover/native/start`, {
-            method: 'POST',
-            body: {
-              deviceName: selectedDevice,
-              startTime: recStartPos,
-              autoCaptions,
-            },
-          });
-          nativeRecIdRef.current = res.recId;
-          setStatus('recording');
-          if (syncPlayback) setIsPlaying(true);
-
-          // Animate subtle active pulse on VU meter while native DirectShow captures
-          let phase = 0;
-          timerRef.current = setInterval(() => {
-            const dt = (performance.now() - recStartWallRef.current) / 1000;
-            setElapsed(dt);
-            phase += 0.45;
-            setVuLevel(0.28 + Math.abs(Math.sin(phase)) * 0.42);
-          }, 100);
+          await startNativeCapture();
           return;
-        } catch (nativeErr) {
-          pushToast(`系统原生采集未就绪 (${nativeErr.message})，尝试浏览器采集…`);
+        } catch {
+          // silently fallback to Web Audio MediaRecorder below
         }
       }
 
-      // Fallback: Browser MediaRecorder with safe relaxed constraints
+      // Browser mode (Chrome/Edge) or Desktop fallback: standard Web Audio MediaRecorder with live VU meter
       const stream = await tryOpenBrowserMic();
       if (!stream) {
+        // If browser capture failed in browser mode, try native DirectShow as second option
+        if (captureMode !== 'native') {
+          try {
+            await startNativeCapture();
+            return;
+          } catch {
+            // both paths failed
+          }
+        }
         setStatus('idle');
-        pushToast('无法打开麦克风，请确认系统声音设置中已启用麦克风设备', 'error');
+        pushToast(
+          isDesktopApp
+            ? '无法打开麦克风：若公司电脑装有安全软件，请改用「启动ClipForge-浏览器版.bat」或联系 IT 加白'
+            : '无法打开麦克风，请在浏览器地址栏允许麦克风权限并确认系统录制设备已启用',
+          'error'
+        );
         return;
       }
 

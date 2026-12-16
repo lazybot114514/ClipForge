@@ -442,12 +442,13 @@ app.post('/api/projects/:id/voiceover/native/start', async (req, res) => {
 
     let stderrBuf = '';
     let exitedEarly = false;
+    let exitCode = null;
     proc.stderr.on('data', (d) => { stderrBuf += d.toString(); });
-    proc.on('close', () => { exitedEarly = true; });
+    proc.on('close', (code) => { exitedEarly = true; exitCode = code; });
 
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, 600));
     if (exitedEarly) {
-      return res.status(500).json({ error: `打开麦克风「${chosen.name}」失败：${stderrBuf.slice(-300)}` });
+      return res.status(500).json({ error: `打开麦克风「${chosen.name}」失败 (code=${exitCode})：${stderrBuf.slice(-350)}` });
     }
 
     activeNativeRecordings.set(recId, {
@@ -461,6 +462,9 @@ app.post('/api/projects/:id/voiceover/native/start', async (req, res) => {
       whisperModel: req.body?.whisperModel || cfg.preferences.defaultWhisperModel || 'base',
       proc,
       startedAt: Date.now(),
+      isExited: () => exitedEarly,
+      getExitCode: () => exitCode,
+      getStderr: () => stderrBuf,
     });
 
     res.json({ ok: true, recId, deviceName: chosen.name });
@@ -477,26 +481,33 @@ app.post('/api/projects/:id/voiceover/native/stop', async (req, res) => {
     activeNativeRecordings.delete(recId);
 
     // Gracefully finalize WAV header by sending 'q' to FFmpeg stdin
-    await new Promise((resolve) => {
-      let done = false;
-      const finish = () => { if (!done) { done = true; resolve(); } };
-      rec.proc.once('close', finish);
-      try {
-        rec.proc.stdin.write('q\n');
-        rec.proc.stdin.end();
-      } catch {
-        try { rec.proc.kill('SIGINT'); } catch {}
-      }
-      setTimeout(() => {
-        if (!done) {
-          try { rec.proc.kill(); } catch {}
-          finish();
+    if (!rec.isExited()) {
+      await new Promise((resolve) => {
+        let done = false;
+        const finish = () => { if (!done) { done = true; resolve(); } };
+        rec.proc.once('close', finish);
+        try {
+          rec.proc.stdin.write('q\n');
+          rec.proc.stdin.end();
+        } catch {
+          try { rec.proc.kill('SIGINT'); } catch {}
         }
-      }, 3000);
-    });
+        setTimeout(() => {
+          if (!done) {
+            try { rec.proc.kill(); } catch {}
+            finish();
+          }
+        }, 3000);
+      });
+    }
 
     if (!fs.existsSync(rec.wavPath) || fs.statSync(rec.wavPath).size < 1000) {
-      return res.status(400).json({ error: '录音时间太短或未采到音频' });
+      const tail = (rec.getStderr?.() || '').trim().slice(-300);
+      return res.status(400).json({
+        error: tail
+          ? `录音未采到音频 (code=${rec.getExitCode?.()})：${tail}`
+          : '录音时间太短或未采到音频',
+      });
     }
 
     const project = loadProject(req.params.id);

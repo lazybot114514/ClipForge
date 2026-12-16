@@ -1,7 +1,6 @@
 @echo off
-chcp 65001 >nul
 setlocal
-title ClipForge Studio - 浏览器版引擎
+title ClipForge Studio - Browser Engine
 
 set "CLIPFORGE_ROOT=D:\antigravity\ClipForge"
 set "CLIPFORGE_PORT=3210"
@@ -12,28 +11,31 @@ set "TMP=%CLIPFORGE_ROOT%\data\cache\temp"
 if not exist "%TEMP%" mkdir "%TEMP%" >nul 2>&1
 
 echo ========================================================
-echo   ClipForge Studio 浏览器版引擎 (工作区模式)
-echo   数据与缓存目录: %CLIPFORGE_ROOT%\data
+echo   ClipForge Studio - Workspace Browser Launcher
+echo   Data Root : %CLIPFORGE_ROOT%\data
+echo   URL       : http://127.0.0.1:3210
 echo ========================================================
 echo.
 
 powershell -NoProfile -Command "try { $r = Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:3210/api/health' -TimeoutSec 1; if ($r.StatusCode -eq 200) { exit 0 } else { exit 1 } } catch { exit 1 }" >nul 2>&1
 if %ERRORLEVEL%==0 (
-    echo [ClipForge] 检测到引擎已在运行，正在打开浏览器...
-    start "" "http://127.0.0.1:3210"
+    echo [ClipForge] Engine is already running. Opening browser...
+    if not "%CLIPFORGE_NO_OPEN%"=="1" start "" "http://127.0.0.1:3210"
     timeout /t 2 >nul
     exit /b 0
 )
 
-echo [ClipForge] 正在启动本地剪辑引擎 (http://127.0.0.1:3210) ...
-echo [提示] 剪辑期间请勿关闭此窗口；用完直接关闭即可退出。
+echo [ClipForge] Starting local engine on http://127.0.0.1:3210 ...
+echo [ClipForge] Keep this window open while editing. Close it to stop.
 echo.
 
-start "" /b powershell -NoProfile -WindowStyle Hidden -Command "for ($i=0; $i -lt 30; $i++) { Start-Sleep -Milliseconds 350; try { $r = Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:3210/api/health' -TimeoutSec 1; if ($r.StatusCode -eq 200) { Start-Process 'http://127.0.0.1:3210'; break } } catch {} }"
+if not "%CLIPFORGE_NO_OPEN%"=="1" (
+    start "" /b powershell -NoProfile -WindowStyle Hidden -Command "for ($i=0; $i -lt 30; $i++) { Start-Sleep -Milliseconds 350; try { $r = Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:3210/api/health' -TimeoutSec 1; if ($r.StatusCode -eq 200) { Start-Process 'http://127.0.0.1:3210'; break } } catch {} }"
+)
 
 node "%CLIPFORGE_ROOT%\app\server\index.mjs"
 if not %ERRORLEVEL%==0 (
     echo.
-    echo [错误] 引擎异常退出（代码 %ERRORLEVEL%），按任意键关闭窗口...
+    echo [ClipForge] Engine exited with code %ERRORLEVEL%. Press any key to close...
     pause >nul
 )
