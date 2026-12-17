@@ -6,7 +6,8 @@ import { useEditorStore } from '../store/useEditorStore.js';
 import { formatTimecode, interpolateKeyframes } from '../utils/timecode.js';
 import { durationOf, findSelection, togglePlayback, stepFrame } from '../utils/editor.js';
 import { getGPUProcessor } from '../utils/gpuRenderer.js';
-import { AspectPicker, Brand, FpsPicker, IconButton } from './Controls.jsx';
+import { AspectPicker, Brand, FpsPicker } from './Controls.jsx';
+import { PillButton, PillGroup, PillSep } from './GlassLite.jsx';
 import VoiceoverBar from './VoiceoverBar.jsx';
 
 function hexToRgb(hex = '#00ff00') {
@@ -300,13 +301,16 @@ export default function MonitorCanvas() {
             ctx.drawImage(el, -drawW / 2, -drawH / 2, drawW, drawH);
           }
         } else {
-          // Fast Canvas 2D path (when no effects or GPU toggle is off)
+          // Fast Canvas 2D path (avoid setting no-op ctx.filter which forces Skia offscreen surface)
           const brightness = Math.max(0.1, 1 + (col.exposure || 0) * 0.6);
           const contrast = Math.max(0.2, 1 + (col.contrast || 0) / 100);
           const saturate = Math.max(0, 1 + (col.saturation || 0) / 100);
           const sepia = col.temperature > 0 ? (col.temperature / 140) : 0;
           const hueRotate = (col.tint || 0) * 0.6 + (col.temperature < 0 ? col.temperature * 0.35 : 0);
-          ctx.filter = `brightness(${brightness.toFixed(2)}) contrast(${contrast.toFixed(2)}) saturate(${saturate.toFixed(2)}) sepia(${sepia.toFixed(2)}) hue-rotate(${hueRotate.toFixed(1)}deg)`;
+          const has2dFilter = Math.abs(brightness - 1) > 0.005 || Math.abs(contrast - 1) > 0.005 || Math.abs(saturate - 1) > 0.005 || sepia > 0.005 || Math.abs(hueRotate) > 0.1;
+          ctx.filter = has2dFilter
+            ? `brightness(${brightness.toFixed(2)}) contrast(${contrast.toFixed(2)}) saturate(${saturate.toFixed(2)}) sepia(${sepia.toFixed(2)}) hue-rotate(${hueRotate.toFixed(1)}deg)`
+            : 'none';
 
           if (clip.chromaKey?.enabled) {
             if (!offscreenRef.current) offscreenRef.current = document.createElement('canvas');
@@ -570,24 +574,40 @@ export default function MonitorCanvas() {
     <div className="pane-title viewer-top">
       <h2>播放器</h2>
       <div className="view-options">
-        {gpuProcessor.ready && (
-          <IconButton
-            icon={Zap}
-            size={16}
-            label={`WebGL2 GPU 实时着色器加速 (${gpuProcessor.rendererName})`}
-            active={useGPU}
-            onClick={() => setUseGPU((v) => !v)}
+        <PillGroup size="sm" aria-label="预览选项">
+          {gpuProcessor.ready && (
+            <PillButton
+              aria-label={`WebGL2 GPU 实时着色器加速 (${gpuProcessor.rendererName})`}
+              aria-pressed={useGPU}
+              title={`WebGL2 GPU 实时着色器加速 (${gpuProcessor.rendererName})`}
+              onClick={() => setUseGPU((v) => !v)}
+              active={useGPU}
+            >
+              <Zap size={14}/>
+              <span>GPU</span>
+            </PillButton>
+          )}
+          <PillButton
+            aria-label="优先使用代理文件预览"
+            aria-pressed={useProxy}
+            title="优先使用代理文件预览"
+            onClick={toggleUseProxy}
+            active={useProxy}
           >
-            <span>GPU</span>
-          </IconButton>
-        )}
-        <IconButton icon={Gauge} size={17} label="优先使用代理文件预览" active={useProxy} onClick={toggleUseProxy}>
-          <span>{useProxy ? '流畅' : '原片'}</span>
-        </IconButton>
-        <IconButton icon={Frame} size={17} label="显示安全区" active={showSafeZone} onClick={toggleSafeZone}>
-          <span>安全区</span>
-        </IconButton>
-        <span className="divider"/>
+            <Gauge size={14}/>
+            <span>{useProxy ? '流畅' : '原片'}</span>
+          </PillButton>
+          <PillButton
+            aria-label="显示安全区"
+            aria-pressed={showSafeZone}
+            title="显示安全区"
+            onClick={toggleSafeZone}
+            active={showSafeZone}
+          >
+            <Frame size={14}/>
+            <span>安全区</span>
+          </PillButton>
+        </PillGroup>
         <AspectPicker value={ratio} disabled={!project} onChange={aspectRatio => executeActions([{type:'set_aspect_ratio',aspectRatio}])}/>
       </div>
     </div>
@@ -611,14 +631,31 @@ export default function MonitorCanvas() {
         <span className="duration" title="项目时长">{formatTimecode(totalDuration, fps)}</span>
       </div>
       <div className="play-cluster">
-        <IconButton className="jump" label="跳到开头" shortcut="Home" icon={SkipBack} size={16} onClick={() => seek(0)}/>
-        <IconButton label="上一帧" shortcut="←" icon={StepBack} size={17} onClick={() => stepFrame(useEditorStore.getState(), -1)}/>
-        <button title={isPlaying ? '暂停  (Space)' : '播放  (Space)'} aria-label={isPlaying ? '暂停' : '播放'}
-          className="tool-button play" onClick={() => togglePlayback(useEditorStore.getState())}>
-          {isPlaying ? <Pause size={21} fill="currentColor"/> : <Play size={21} fill="currentColor"/>}
-        </button>
-        <IconButton label="下一帧" shortcut="→" icon={StepForward} size={17} onClick={() => stepFrame(useEditorStore.getState(), 1)}/>
-        <IconButton className="jump" label="跳到结尾" shortcut="End" icon={SkipForward} size={16} onClick={() => seek(totalDuration)}/>
+        <PillGroup size="md" aria-label="播放控制">
+          <PillButton className="jump icon-only" aria-label="跳到开头" title="跳到开头  (Home)" onClick={() => seek(0)}>
+            <SkipBack size={16}/>
+          </PillButton>
+          <PillButton className="icon-only" aria-label="上一帧" title="上一帧  (←)" onClick={() => stepFrame(useEditorStore.getState(), -1)}>
+            <StepBack size={16}/>
+          </PillButton>
+          <PillSep />
+          <PillButton
+            aria-label={isPlaying ? '暂停' : '播放'}
+            title={isPlaying ? '暂停  (Space)' : '播放  (Space)'}
+            onClick={() => togglePlayback(useEditorStore.getState())}
+            active
+            className="icon-only"
+          >
+            {isPlaying ? <Pause size={18} fill="currentColor"/> : <Play size={18} fill="currentColor"/>}
+          </PillButton>
+          <PillSep />
+          <PillButton className="icon-only" aria-label="下一帧" title="下一帧  (→)" onClick={() => stepFrame(useEditorStore.getState(), 1)}>
+            <StepForward size={16}/>
+          </PillButton>
+          <PillButton className="jump icon-only" aria-label="跳到结尾" title="跳到结尾  (End)" onClick={() => seek(totalDuration)}>
+            <SkipForward size={16}/>
+          </PillButton>
+        </PillGroup>
       </div>
       <div className="player-right">
         <FpsPicker
@@ -626,16 +663,36 @@ export default function MonitorCanvas() {
           disabled={!project}
           onChange={(newFps) => executeActions([{ type: 'set_fps', fps: newFps }])}
         />
-        <IconButton
-          icon={Mic}
-          size={17}
-          label="实时跟画配音 (麦克风录音)"
-          active={voiceoverOpen}
-          onClick={() => setVoiceoverOpen((v) => !v)}
-        />
-        <IconButton icon={monitorMuted ? VolumeX : Volume2} label={monitorMuted ? '取消预览静音' : '预览静音'} active={monitorMuted}
-          onClick={() => setMonitorMuted(v => !v)}/>
-        <IconButton icon={expanded ? Minimize : Maximize} label={expanded ? '退出全屏预览' : '全屏预览'} onClick={toggleExpand}/>
+        <PillGroup size="sm" aria-label="音频与全屏">
+          <PillButton
+            aria-label="实时跟画配音 (麦克风录音)"
+            aria-pressed={voiceoverOpen}
+            title="实时跟画配音 (麦克风录音)"
+            onClick={() => setVoiceoverOpen((v) => !v)}
+            active={voiceoverOpen}
+            className="icon-only"
+          >
+            <Mic size={15}/>
+          </PillButton>
+          <PillButton
+            aria-label={monitorMuted ? '取消预览静音' : '预览静音'}
+            aria-pressed={monitorMuted}
+            title={monitorMuted ? '取消预览静音' : '预览静音'}
+            onClick={() => setMonitorMuted(v => !v)}
+            danger={monitorMuted}
+            className="icon-only"
+          >
+            {monitorMuted ? <VolumeX size={15}/> : <Volume2 size={15}/>}
+          </PillButton>
+          <PillButton
+            aria-label={expanded ? '退出全屏预览' : '全屏预览'}
+            title={expanded ? '退出全屏预览' : '全屏预览'}
+            onClick={toggleExpand}
+            className="icon-only"
+          >
+            {expanded ? <Minimize size={15}/> : <Maximize size={15}/>}
+          </PillButton>
+        </PillGroup>
       </div>
     </footer>
     {voiceoverOpen && (

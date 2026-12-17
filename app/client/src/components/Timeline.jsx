@@ -9,6 +9,7 @@ import { useEditorStore } from '../store/useEditorStore.js';
 import { formatShortTime, formatTimecode } from '../utils/timecode.js';
 import { appendMedia, durationOf, findSelection, inside, runEdit, splitTarget } from '../utils/editor.js';
 import { IconButton, Menu, MenuItem } from './Controls.jsx';
+import { PillButton, PillGroup, PillTabs } from './GlassLite.jsx';
 
 const HEADER = 192;
 const LEAD = 15;
@@ -62,30 +63,134 @@ function TimelineTools({ width, onFit }) {
   const scale = Math.min(1,Math.max(0, Math.log(s.zoom / minimum) / range));
   return <div className="timeline-tools" aria-label="时间线工具">
     <div className="edit-tools">
-      <IconButton icon={Undo2} label="撤销" shortcut="Ctrl+Z" onClick={s.undo}/>
-      <IconButton icon={Redo2} label="重做" shortcut="Ctrl+Shift+Z" onClick={s.redo}/>
-      <i className="divider"/>
-      <IconButton icon={MousePointer2} label="选择工具" shortcut="V" active={s.toolMode === 'select'} onClick={() => s.setToolMode('select')}/>
-      <IconButton icon={Scissors} label="剃刀工具" shortcut="C / B" active={s.toolMode === 'razor'} onClick={() => s.setToolMode('razor')}/>
-      <i className="divider"/>
-      <IconButton icon={SplitSquareHorizontal} label="在播放头分割" shortcut={s.keymap === 'premiere' ? 'Ctrl+K' : 'Ctrl+B'}
-        disabled={!s.canSplit || s.busy} onClick={edit('split')}><span>分割</span></IconButton>
-      <IconButton icon={Copy} label="复制片段" shortcut="Ctrl+D" disabled={disable} onClick={edit('duplicate')}/>
-      <IconButton icon={Trash2} className="danger" label="删除片段" shortcut="Delete" disabled={disable} onClick={edit('delete')}/>
-      <i className="divider"/>
-      <IconButton icon={AudioLines} label="去除静音片段" disabled={disable || !['video','audio'].includes(clip?.type)}
-        onClick={() => getState().runSilenceCut(clip.id)}><span>去静音</span></IconButton>
-      <IconButton icon={Bookmark} label="添加标记" shortcut="M" onClick={edit('marker')}><span>标记</span></IconButton>
+      <PillGroup size="sm" aria-label="历史操作">
+        <PillButton aria-label="撤销" title="撤销  (Ctrl+Z)" onClick={s.undo} className="icon-only">
+          <Undo2 size={15}/>
+        </PillButton>
+        <PillButton aria-label="重做" title="重做  (Ctrl+Shift+Z)" onClick={s.redo} className="icon-only">
+          <Redo2 size={15}/>
+        </PillButton>
+      </PillGroup>
+      <PillTabs
+        aria-label="编辑模式"
+        size="sm"
+        accent
+        value={s.toolMode}
+        onValueChange={s.setToolMode}
+        options={[
+          { value: 'select', label: '选择', icon: <MousePointer2 size={13}/>, 'aria-label': '选择工具 (V)' },
+          { value: 'razor', label: '剃刀', icon: <Scissors size={13}/>, 'aria-label': '剃刀工具 (C / B)' },
+        ]}
+      />
+      <PillGroup size="sm" aria-label="片段编辑">
+        <PillButton
+          aria-label="在播放头分割"
+          title={`在播放头分割  (${s.keymap === 'premiere' ? 'Ctrl+K' : 'Ctrl+B'})`}
+          disabled={!s.canSplit || s.busy}
+          onClick={edit('split')}
+        >
+          <SplitSquareHorizontal size={15}/>
+          <span>分割</span>
+        </PillButton>
+        <PillButton
+          aria-label="复制片段"
+          title="复制片段  (Ctrl+D)"
+          disabled={disable}
+          onClick={edit('duplicate')}
+          className="icon-only"
+        >
+          <Copy size={15}/>
+        </PillButton>
+        <PillButton
+          aria-label="删除片段"
+          title="删除片段  (Delete)"
+          disabled={disable}
+          onClick={edit('delete')}
+          danger
+          className="icon-only"
+        >
+          <Trash2 size={15}/>
+        </PillButton>
+      </PillGroup>
+      <PillGroup size="sm" aria-label="快捷工具">
+        <PillButton
+          aria-label="去除静音片段"
+          title="去除静音片段"
+          disabled={disable || !['video','audio'].includes(clip?.type)}
+          onClick={() => getState().runSilenceCut(clip.id)}
+        >
+          <AudioLines size={15}/>
+          <span>去静音</span>
+        </PillButton>
+        <PillButton
+          aria-label="添加标记"
+          title="添加标记  (M)"
+          onClick={edit('marker')}
+        >
+          <Bookmark size={15}/>
+          <span>标记</span>
+        </PillButton>
+      </PillGroup>
     </div>
     <div className="edit-tools timeline-options">
-      <IconButton icon={Magnet} label="自动吸附" shortcut="S" active={s.snapEnabled} onClick={s.toggleSnap}><span>吸附</span></IconButton>
-      <IconButton icon={FoldHorizontal} label="波纹删除，自动合拢空隙" active={s.rippleMode} onClick={s.toggleRipple}><span>波纹</span></IconButton>
-      <i className="divider"/>
-      <IconButton label="适应时间线宽度" icon={GalleryHorizontal} onClick={onFit}/>
-      <IconButton label="缩小时间线" icon={Minus} size={16} shortcut="−" disabled={s.zoom <= minimum} onClick={() => s.setZoom(Math.max(minimum,s.zoom / 1.25))}/>
-      <input type="range" min={0} max={1000} aria-label="时间线缩放" className="zoom-range" value={Math.round(scale * 1000)}
-        style={{'--progress':scale * 100 + '%'}} onChange={e => s.setZoom(minimum * Math.exp(e.target.value * range / 1000))}/>
-      <IconButton label="放大时间线" icon={Plus} size={16} shortcut="+" disabled={s.zoom >= MAX_ZOOM} onClick={() => s.setZoom(s.zoom * 1.25)}/>
+      <PillGroup size="sm" aria-label="吸附与波纹">
+        <PillButton
+          aria-label="自动吸附"
+          aria-pressed={s.snapEnabled}
+          title="自动吸附  (S)"
+          onClick={s.toggleSnap}
+          active={s.snapEnabled}
+        >
+          <Magnet size={15}/>
+          <span>吸附</span>
+        </PillButton>
+        <PillButton
+          aria-label="波纹删除，自动合拢空隙"
+          aria-pressed={s.rippleMode}
+          title="波纹删除，自动合拢空隙"
+          onClick={s.toggleRipple}
+          active={s.rippleMode}
+        >
+          <FoldHorizontal size={15}/>
+          <span>波纹</span>
+        </PillButton>
+      </PillGroup>
+      <PillGroup size="sm" aria-label="时间线适配">
+        <PillButton aria-label="适应时间线宽度" title="适应时间线宽度" onClick={onFit} className="icon-only">
+          <GalleryHorizontal size={15}/>
+        </PillButton>
+        <PillButton
+          aria-label="缩小时间线"
+          title="缩小时间线  (−)"
+          disabled={s.zoom <= minimum}
+          onClick={() => s.setZoom(Math.max(minimum, s.zoom / 1.25))}
+          className="icon-only"
+        >
+          <Minus size={14}/>
+        </PillButton>
+        <PillButton
+          aria-label="放大时间线"
+          title="放大时间线  (+)"
+          disabled={s.zoom >= MAX_ZOOM}
+          onClick={() => s.setZoom(s.zoom * 1.25)}
+          className="icon-only"
+        >
+          <Plus size={14}/>
+        </PillButton>
+      </PillGroup>
+      <div className="cf-zoom-slider" aria-label="时间线缩放">
+        <input
+          type="range"
+          aria-label="时间线缩放"
+          className="cf-zoom-range"
+          min={0}
+          max={1000}
+          step={1}
+          value={Math.round(scale * 1000)}
+          style={{ '--pct': `${Math.round(scale * 100)}%` }}
+          onChange={(e) => s.setZoom(minimum * Math.exp((Number(e.target.value) * range) / 1000))}
+        />
+      </div>
     </div>
   </div>;
 }

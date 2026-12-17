@@ -8,6 +8,7 @@ import { useEditorStore } from '../store/useEditorStore.js';
 import { apiRequest, formatShortTime } from '../utils/timecode.js';
 import { findSelection, selectNewCaption } from '../utils/editor.js';
 import { IconButton } from './Controls.jsx';
+import { PillTabs } from './GlassLite.jsx';
 import AssetsPanel from './AssetsPanel.jsx';
 import MediaBin from './MediaBin.jsx';
 
@@ -48,10 +49,17 @@ function Presets({ project, selectedClipId, looks }) {
   };
   return <div className="scroll-body pane-pad">
     <div className="section-header"><h3>{looks ? '调色预设' : '画面转场'}</h3>
-      <div className="segmented">
-        <button aria-pressed={!all} onClick={() => setScope('current')}>当前片段</button>
-        <button aria-pressed={all} onClick={() => setScope('all')}>{looks ? '全部画面' : '所有接缝'}</button>
-      </div>
+      <PillTabs
+        aria-label={looks ? '调色应用范围' : '转场应用范围'}
+        size="sm"
+        accent
+        value={scope}
+        onValueChange={setScope}
+        options={[
+          { value: 'current', label: '当前片段' },
+          { value: 'all', label: looks ? '全部画面' : '所有接缝' },
+        ]}
+      />
     </div>
     <p className="section-tip">{canApply ? (looks ? '点击预设应用调色' : '点击应用转场，时长 0.5 秒') :
       all ? (looks ? '请先把画面素材放入时间线' : '同一视频轨至少需要两个片段') : '请先在时间线上选中视频或图片'}</p>
@@ -214,10 +222,29 @@ export default function LeftPanel({ width, openFiles }) {
     project:s.project, selectedClipId:s.selectedClipId, leftTab:s.leftTab, setLeftTab:s.setLeftTab,
   })));
   return <aside className="panel library" aria-label="素材和工具" style={{width}}>
-    <nav className="library-tabs" aria-label="编辑资源">
-      {tabs.map(([key, name, Icon]) => <button key={key} aria-pressed={key === leftTab} onClick={() => setLeftTab(key)}>
-        <Icon size={21}/><span>{name}</span>
-      </button>)}
+    <nav className="library-tabs relative isolate" role="tablist" aria-label="编辑资源">
+      {tabs.map(([key, name, Icon]) => {
+        const selected = key === leftTab;
+        return (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            aria-pressed={selected}
+            onClick={() => setLeftTab(key)}
+          >
+            {selected && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-1 inset-y-1.5 rounded-xl bg-white/[0.11] ring-1 ring-[#46e3d2]/35"
+              />
+            )}
+            <Icon size={20} className="relative z-20"/>
+            <span className="relative z-20">{name}</span>
+          </button>
+        );
+      })}
     </nav>
     <div hidden={leftTab !== 'media'} className="library-body"><MediaBin project={project} openFiles={openFiles}/></div>
     {leftTab === 'assets' && <AssetsPanel project={project} selectedClipId={selectedClipId}/>}

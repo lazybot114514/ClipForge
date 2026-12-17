@@ -16,6 +16,12 @@ import {
 import { useEditorStore } from '../store/useEditorStore.js';
 import { ASPECTS } from '../utils/editor.js';
 import { apiRequest, formatBytes } from '../utils/timecode.js';
+import {
+  GlassActionButton,
+  GlassButton,
+  GlassSlideToConfirm,
+  GlassTabs,
+} from '@/components/liquid-glass';
 import { Modal, Switch } from './Controls.jsx';
 
 /* ======================== 1. EXPORT MODAL ======================== */
@@ -40,18 +46,22 @@ export function ExportModal({ onClose }) {
       onClose={onClose}
       footer={
         <>
-          <button type="button" className="btn ghost" onClick={onClose}>
+          <GlassButton size="md" material="clear" onClick={onClose}>
             关闭
-          </button>
-          <button
-            type="button"
-            className="btn main"
+          </GlassButton>
+          <GlassActionButton
+            size="md"
+            material="tinted"
+            className="bg-[#23c7b7] text-[#052321] font-semibold"
+            icon={<Download size={15} />}
+            pendingLabel={isRunning ? `渲染 ${exportJob.percent || 0}%` : '启动渲染'}
+            successLabel="已开始"
+            resetAfter={2200}
             disabled={isRunning || !project}
-            onClick={handleStart}
+            onAction={handleStart}
           >
-            <Download size={16} />
-            {isRunning ? `正在渲染 ${exportJob.percent || 0}%` : '开始导出到 D 盘'}
-          </button>
+            {isRunning ? `渲染 ${exportJob.percent || 0}%` : '开始导出'}
+          </GlassActionButton>
         </>
       }
     >
@@ -210,15 +220,22 @@ export function StorageModal({ onClose }) {
           <div className="dlg-note">ClipForge D 盘总占用（零 C 盘 AppData 污染）</div>
           <div className="storage-total">{formatBytes(storage?.totalBytes || 0)}</div>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button type="button" className="btn slim" onClick={() => cleanStorage(['cache'])}>
-            <Trash2 size={14} />
+        <div className="flex flex-col items-end gap-2">
+          <GlassButton size="sm" material="clear" icon={<Trash2 size={13} />} iconPosition="start" onClick={() => cleanStorage(['cache'])}>
             清理临时缓存
-          </button>
-          <button type="button" className="btn slim is-on" onClick={() => cleanStorage(['cache', 'proxies', 'downloads'])}>
-            <Trash2 size={14} />
-            一键清理瘦身
-          </button>
+          </GlassButton>
+          <div className="w-[236px]">
+            <GlassSlideToConfirm
+              size="sm"
+              fillClassName="bg-[#23c7b7] text-[#052321]"
+              pendingLabel="清理瘦身中"
+              successLabel="已释放空间"
+              resetAfter={2200}
+              onConfirm={() => cleanStorage(['cache', 'proxies', 'downloads'])}
+            >
+              滑动一键清理瘦身
+            </GlassSlideToConfirm>
+          </div>
         </div>
       </div>
 
@@ -338,23 +355,19 @@ export function AIIntegrationModal({ onClose }) {
         )
       }
     >
-      <div className="dlg-tabs" role="tablist">
-        {[
-          ['mcp', 'Antigravity / MCP 接入'],
-          ['provider', '模型 API 配置'],
-          ['bridge', '上下文导出与脚本执行'],
-        ].map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            onClick={() => setTab(id)}
-            className={`dlg-tab ${tab === id ? 'active' : ''}`}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="flex justify-start">
+        <GlassTabs
+          aria-label="AI 接入方式"
+          size="sm"
+          value={tab}
+          onValueChange={setTab}
+          highlightClassName="bg-[#23c7b7]/25 ring-1 ring-[#46e3d2]/45"
+          options={[
+            { value: 'mcp', label: 'Antigravity / MCP 接入' },
+            { value: 'provider', label: '模型 API 配置' },
+            { value: 'bridge', label: '上下文导出与脚本执行' },
+          ]}
+        />
       </div>
 
       {tab === 'mcp' && (

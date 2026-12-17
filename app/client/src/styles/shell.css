@@ -1,15 +1,23 @@
 .studio {
   display: flex; flex-direction: column; width: 100vw; height: 100vh; min-width: 880px; min-height: 530px;
-  padding: 0 7px 7px; background: var(--desk); overflow: hidden;
+  padding: 0 7px 7px; overflow: hidden;
+  background:
+    radial-gradient(640px 220px at 14% 0%, rgba(70, 227, 210, 0.13), transparent 70%),
+    radial-gradient(560px 200px at 88% 0%, rgba(56, 148, 255, 0.13), transparent 72%),
+    radial-gradient(680px 260px at 50% 100%, rgba(70, 227, 210, 0.08), transparent 72%),
+    var(--desk);
 }
 .titlebar {
-  position: relative; height: 52px; flex-shrink: 0; padding: 0 16px;
+  position: relative; height: 54px; flex-shrink: 0; padding: 0 16px;
   margin: 0 -7px 6px; display: flex; align-items: center; justify-content: space-between;
-  background: var(--titlebar); -webkit-app-region: drag;
+  background:
+    linear-gradient(90deg, rgba(70, 227, 210, 0.07) 0%, rgba(21, 22, 25, 0.84) 28%, rgba(21, 22, 25, 0.88) 72%, rgba(56, 148, 255, 0.09) 100%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  -webkit-app-region: drag;
 }
 .win-app .titlebar { padding-right: calc(100vw - env(titlebar-area-width, calc(100vw - 140px)) + 14px); }
 .top-start, .top-end, .wordmark, .engine-status { display: flex; align-items: center; }
-.top-start, .top-end { gap: 3px; }
+.top-start, .top-end { gap: 8px; }
 .top-start .divider { margin: 0 10px 0 15px; }
 .wordmark { color: var(--active); gap: 7px; }
 .wordmark span {
@@ -34,7 +42,13 @@
 .find-command:hover { background: #ffffff13; color: white; }
 .export-top { height: 34px; min-height: 34px; padding: 0 20px; margin-left: 10px; }
 .workspace { min-height: 0; flex: 1; display: flex; }
-.panel { background: var(--panel); overflow: hidden; border-radius: var(--curve); min-height: 0; display: flex; flex-direction: column; flex-shrink: 0; }
+.panel {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.025) 0%, rgba(255, 255, 255, 0) 56px),
+    var(--panel);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 0 0 1px rgba(255, 255, 255, 0.055);
+  overflow: hidden; border-radius: 12px; min-height: 0; display: flex; flex-direction: column; flex-shrink: 0;
+}
 .pane-title {
   min-height: var(--bar); flex-shrink: 0; display: flex; justify-content: space-between;
   align-items: center; gap: 9px; padding: 0 var(--pad);

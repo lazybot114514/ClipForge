@@ -1,7 +1,12 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { Children, Fragment, isValidElement, useCallback, useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, X } from 'lucide-react';
+import {
+  GlassDialog,
+  GlassDialogContent,
+  GlassDialogTitle,
+} from '@/components/liquid-glass/glass-dialog';
 import { ASPECTS } from '../utils/editor.js';
+import { LiteMenu, LiteSwitch, useMenuClose } from './GlassLite.jsx';
 
 export function Brand({ size = 30 }) {
   return <svg width={size} height={size} viewBox="0 0 36 36" fill="none" aria-hidden="true">
@@ -19,69 +24,98 @@ export function IconButton({ icon: Icon, label, shortcut, active, className = ''
 }
 
 export function Switch({ label, hint, checked, onChange, disabled }) {
-  return <label className="switch-row"><span><span>{label}</span>{hint && <small>{hint}</small>}</span>
-    <input type="checkbox" role="switch" aria-label={label} checked={!!checked} disabled={disabled} onChange={e => onChange(e.target.checked)}/>
-  </label>;
+  const toggle = (e) => {
+    if (disabled) return;
+    if (e.target.closest('button,[role=switch]')) return;
+    onChange(!checked);
+  };
+  return (
+    <div className="switch-row" onClick={toggle}>
+      <span className="switch-row-copy">
+        <span>{label}</span>
+        {hint && <small>{hint}</small>}
+      </span>
+      <LiteSwitch
+        aria-label={label}
+        checked={!!checked}
+        disabled={disabled}
+        onChange={onChange}
+      />
+    </div>
+  );
 }
 
-// Render menus in the top layer so the resizable panes never crop them.
-export function Menu({ label, title, trigger, align = 'left', className = '', menuClass = '', disabled, children, width = 214 }) {
-  const [open, setOpen] = useState(false);
-  const button = useRef(null);
-  const panel = useRef(null);
-  const [position, setPosition] = useState({});
-  useLayoutEffect(() => {
-    if (!open) return;
-    const ref = button.current;
-    const menu = panel.current;
-    const rect = ref.getBoundingClientRect();
-    const menuWidth = Math.min(window.innerWidth - 16, width);
-    const h = Math.min(menu.scrollHeight + 2, innerHeight - 20);
-    const below = rect.bottom + 5;
-    const left = align === 'right' ? rect.right - menuWidth : align === 'center' ? (rect.left + rect.right - menuWidth) / 2 : rect.left;
-    setPosition({
-      left: Math.min(innerWidth - menuWidth - 8, Math.max(8, left)), width: menuWidth,
-      top: below + h <= innerHeight - 6 ? below : Math.max(6, rect.top - h - 5),
-    });
-    const outside = e => { if (!ref.contains(e.target) && !menu.contains(e.target)) setOpen(false); };
-    const close = () => setOpen(false);
-    const key = e => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); ref.focus(); }
-      if (e.key === 'Tab') setOpen(false);
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault(); e.stopPropagation();
-        const items = [...menu.querySelectorAll('button:enabled')];
-        const index = items.indexOf(document.activeElement);
-        items[(index + (e.key === 'ArrowDown' ? 1 : index < 0 ? 0 : -1) + items.length) % items.length]?.focus();
-      }
-    };
-    window.addEventListener('resize', close);
-    document.addEventListener('pointerdown', outside, true);
-    document.addEventListener('keydown', key, true);
-    document.addEventListener('wheel', outside, true);
-    return () => {
-      window.removeEventListener('resize', close);
-      document.removeEventListener('pointerdown', outside, true);
-      document.removeEventListener('keydown', key, true);
-      document.removeEventListener('wheel', outside, true);
-    };
-  }, [open, align, width]);
-  return <>
-    <button ref={button} className={`menu-trigger ${className} ${open ? 'open' : ''}`} type="button"
-      title={title || label} aria-expanded={open} aria-label={label} aria-haspopup="menu"
-      disabled={disabled} onClick={() => setOpen(v => !v)}>{trigger}</button>
-    {open && createPortal(<div ref={panel} className={`menu-pop ${menuClass}`} style={position}
-      role="menu" aria-label={label} onClick={e => {
-        if (e.target.closest('button:not(:disabled)')) setOpen(false);
-      }}>{children}</div>, document.fullscreenElement || document.body)}
-  </>;
+function flattenMenuChildren(children) {
+  const out = [];
+  Children.forEach(children, (child) => {
+    if (child === null || child === undefined || typeof child === 'boolean') return;
+    if (isValidElement(child) && child.type === Fragment) {
+      out.push(...flattenMenuChildren(child.props.children));
+    } else {
+      out.push(child);
+    }
+  });
+  return out;
 }
 
-export function MenuItem({ icon: Icon, children, hotkey, selected, ...props }) {
-  return <button type="button" role="menuitem" className={`menu-item ${selected ? 'current' : ''}`} {...props}>
-    {Icon && <Icon size={17}/>}<span className="truncate">{children}</span>
-    {hotkey && <kbd>{hotkey}</kbd>}{selected && <Check size={16} className="accent"/>}
-  </button>;
+// Lightweight CSS Frosted-Glass Dropdown Menu (zero DOM snapshot overhead)
+export function Menu({
+  label,
+  title,
+  trigger,
+  align = 'left',
+  className = '',
+  menuClass = '',
+  disabled,
+  children,
+  width = 224,
+  customTrigger,
+}) {
+  const items = flattenMenuChildren(children);
+  return (
+    <LiteMenu
+      label={label}
+      title={title}
+      trigger={trigger}
+      align={align}
+      className={className}
+      menuClass={menuClass}
+      disabled={disabled}
+      width={width}
+      customTrigger={customTrigger}
+    >
+      {items}
+    </LiteMenu>
+  );
+}
+
+export function MenuDivider() {
+  return <div role="separator" className="cf-lite-menu-sep" />;
+}
+
+export function MenuItem({ icon: Icon, children, hotkey, selected, onClick, destructive, disabled, title, style, className = '', ...rest }) {
+  const closeMenu = useMenuClose();
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      disabled={disabled}
+      title={title}
+      style={style}
+      onClick={(e) => {
+        if (disabled) return;
+        closeMenu?.();
+        onClick?.(e);
+      }}
+      className={`cf-lite-menu-item ${selected ? 'current' : ''} ${destructive ? 'destructive' : ''} ${className}`}
+      {...rest}
+    >
+      {Icon && <Icon size={16} aria-hidden="true" />}
+      <span className="truncate flex-1 text-left">{children}</span>
+      {hotkey && <kbd>{hotkey}</kbd>}
+      {selected && <Check size={15} className="accent shrink-0" />}
+    </button>
+  );
 }
 
 export const FPS_OPTIONS = [
@@ -94,8 +128,8 @@ export const FPS_OPTIONS = [
 ];
 
 export function AspectPicker({ value, onChange, disabled, align = 'right' }) {
-  return <Menu label="画面比例" align={align} width={174} disabled={disabled}
-    className="aspect-menu" trigger={<>{value}<ChevronDown size={14}/></>}>
+  return <Menu label="画面比例" align={align} width={186} disabled={disabled}
+    className="aspect-menu" trigger={<>{value}<ChevronDown size={13}/></>}>
     {ASPECTS.map(([ratio, name]) => <MenuItem key={ratio} selected={value === ratio}
       onClick={() => { if (value !== ratio) onChange(ratio); }}>
       <span className="ratio-value">{ratio}</span>{name}
@@ -104,7 +138,7 @@ export function AspectPicker({ value, onChange, disabled, align = 'right' }) {
 }
 
 export function FpsPicker({ value = 30, onChange, disabled, align = 'right' }) {
-  return <Menu label="项目帧率" align={align} width={192} disabled={disabled}
+  return <Menu label="项目帧率" align={align} width={202} disabled={disabled}
     className="aspect-menu fps-menu" trigger={<>{value} fps<ChevronDown size={13}/></>}>
     {FPS_OPTIONS.map(([fps, name]) => <MenuItem key={fps} selected={Number(value) === fps}
       onClick={() => { if (Number(value) !== fps) onChange(fps); }}>
@@ -114,34 +148,48 @@ export function FpsPicker({ value = 30, onChange, disabled, align = 'right' }) {
 }
 
 export function Modal({ title, onClose, children, icon: Icon, className = '', footer }) {
-  const box = useRef(null);
-  const closer = useRef(onClose);
-  closer.current = onClose;
-  useLayoutEffect(() => {
-    const prev = document.activeElement;
-    const dialog = box.current;
-    (dialog.querySelector('[data-autofocus]') || dialog).focus();
-    const trap = e => {
-      if (e.isComposing) return;
-      if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); closer.current(); }
-      if (e.key !== 'Tab') return;
-      const items = [...dialog.querySelectorAll('button:enabled, input:not([type=hidden]):enabled, textarea:enabled, select:enabled, a[href], [tabindex="0"]')].filter(el => el.offsetWidth);
-      if (!items.length) return;
-      const idx = items.indexOf(document.activeElement);
-      if (idx < 0 || (idx === 0 && e.shiftKey) || (idx === items.length - 1 && !e.shiftKey)) {
-        e.preventDefault(); items[e.shiftKey ? items.length - 1 : 0].focus();
-      }
-    };
-    document.addEventListener('keydown', trap);
-    return () => { document.removeEventListener('keydown', trap); prev?.focus?.({preventScroll:true}); };
+  const [open, setOpen] = useState(true);
+  const closingRef = useRef(false);
+  const timerRef = useRef(null);
+
+  const requestClose = useCallback(() => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    setOpen(false);
+    timerRef.current = setTimeout(() => {
+      onClose?.();
+    }, 155);
+  }, [onClose]);
+
+  useEffect(() => () => {
+    if (timerRef.current) clearTimeout(timerRef.current);
   }, []);
-  return <div className="dialog-scrim" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-    <section role="dialog" aria-modal="true" tabIndex={-1} aria-label={title} ref={box} className={`dialog-box ${className}`}>
-      <header className="dialog-top">{Icon && <Icon size={20}/>}<h2>{title}</h2><IconButton label="关闭" shortcut="Esc" icon={X} onClick={onClose}/></header>
-      <div className="dialog-content">{children}</div>
-      {footer && <footer className="dialog-bottom">{footer}</footer>}
-    </section>
-  </div>;
+
+  return (
+    <GlassDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) requestClose();
+      }}
+    >
+      <GlassDialogContent
+        dim={0.48}
+        tint={0.72}
+        blur={12}
+        className={`cf-glass-dialog ${className}`}
+      >
+        <header className="dialog-top">
+          {Icon && <Icon size={20} />}
+          <GlassDialogTitle className="flex-1 min-w-0 truncate text-[16px] font-semibold text-[var(--ink)]">
+            {title}
+          </GlassDialogTitle>
+          <IconButton label="关闭" shortcut="Esc" icon={X} onClick={requestClose} />
+        </header>
+        <div className="dialog-content">{children}</div>
+        {footer && <footer className="dialog-bottom">{footer}</footer>}
+      </GlassDialogContent>
+    </GlassDialog>
+  );
 }
 
 export function useStoredValue(key, initial) {

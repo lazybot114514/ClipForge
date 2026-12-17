@@ -3,7 +3,8 @@ import { AudioLines, ChevronDown, FileVideo, GalleryVerticalEnd, Grid2X2, Image,
 import { useEditorStore } from '../store/useEditorStore.js';
 import { appendMedia } from '../utils/editor.js';
 import { formatShortTime, formatBytes } from '../utils/timecode.js';
-import { IconButton, Menu, MenuItem, useStoredValue } from './Controls.jsx';
+import { IconButton, MenuItem, useStoredValue } from './Controls.jsx';
+import { LiteMenu, PillButton, PillGroup, PillSep, PillTabs } from './GlassLite.jsx';
 
 const filters = [['all','全部'], ['video','视频'], ['image','图片'], ['audio','音频']];
 
@@ -66,15 +67,36 @@ export default function MediaBin({ project, openFiles }) {
       useEditorStore.getState().uploadFiles(Array.from(e.dataTransfer.files));
     }}>
     <div className="bin-tools">
-      <div className="import-split">
-        <button type="button" className="btn main" disabled={!project || busy} onClick={importAll} title="导入文件  (Ctrl+I)">
-          <Plus size={18}/>导入
-        </button>
-        <Menu label="更多导入方式" className="import-more" width={226} disabled={busy || !project} trigger={<ChevronDown size={15}/>}>
-          <MenuItem icon={Plus} onClick={importAll} hotkey="Ctrl I">导入文件</MenuItem>
-          <MenuItem icon={Link2} onClick={() => useEditorStore.getState().setActiveModal('link')}>链接本地文件</MenuItem>
-        </Menu>
-      </div>
+      <LiteMenu
+        align="start"
+        width={210}
+        disabled={busy || !project}
+        customTrigger={({ toggle }) => (
+          <PillGroup size="sm" tone="accent" aria-label="导入素材">
+            <PillButton
+              disabled={!project || busy}
+              onClick={importAll}
+              title="导入文件  (Ctrl+I)"
+            >
+              <Plus size={15}/>
+              <span>导入</span>
+            </PillButton>
+            <PillSep />
+            <PillButton
+              aria-label="更多导入方式"
+              title="更多导入方式"
+              disabled={busy || !project}
+              onClick={toggle}
+              className="icon-only"
+            >
+              <ChevronDown size={14}/>
+            </PillButton>
+          </PillGroup>
+        )}
+      >
+        <MenuItem icon={Plus} onClick={importAll} hotkey="Ctrl I">导入文件</MenuItem>
+        <MenuItem icon={Link2} onClick={() => useEditorStore.getState().setActiveModal('link')}>链接本地文件</MenuItem>
+      </LiteMenu>
       <div className="search-asset">
         <Search size={16}/>
         <input value={search} onChange={e => setSearch(e.target.value)} placeholder="搜索素材" aria-label="搜索素材"
@@ -83,8 +105,14 @@ export default function MediaBin({ project, openFiles }) {
       </div>
       <IconButton label={list ? '切换到网格视图' : '切换到列表视图'} icon={list ? Grid2X2 : List} onClick={() => setList(!list)}/>
     </div>
-    {all.length > 0 && <div className="bin-types" role="group" aria-label="素材类型">
-      {filters.map(([key, name]) => <button key={key} aria-pressed={key === kind} onClick={() => setKind(key)}>{name}</button>)}
+    {all.length > 0 && <div className="bin-types">
+      <PillTabs
+        aria-label="素材类型"
+        size="sm"
+        value={kind}
+        onValueChange={setKind}
+        options={filters.map(([key, name]) => ({ value: key, label: name }))}
+      />
       <span>{media.length} 项</span>
     </div>}
     {!all.length ? <button className="import-empty" onClick={importAll} disabled={busy || !project}>

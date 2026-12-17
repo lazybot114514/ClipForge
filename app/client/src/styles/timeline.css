@@ -5,13 +5,17 @@
 }
 .timeline-tools {
   display: flex; flex: none; align-items: center; justify-content: space-between;
-  padding: 0 13px; height: 48px; border-bottom: 1px solid var(--seam); background: var(--panel); z-index: 12;
+  padding: 0 13px; height: 50px; border-bottom: 1px solid var(--seam);
+  background:
+    linear-gradient(90deg, rgba(70, 227, 210, 0.05) 0%, rgba(29, 31, 35, 0.9) 35%, rgba(56, 148, 255, 0.05) 100%),
+    var(--panel);
+  z-index: 12;
+  gap: 8px;
 }
-.edit-tools { display: flex; align-items: center; gap: 2px; }
-.edit-tools .tool-button { min-width: 38px; height: 35px; min-height: 35px; gap: 6px; padding: 0 10px; color: #d3d7df; }
-.edit-tools .tool-button.is-on { color: var(--active); background: var(--active-dim); }
-.edit-tools .tool-button:disabled { opacity: .38; }
-.edit-tools .divider { margin: 0 9px; background: #ffffff1a; }
+.edit-tools { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.edit-tools .divider { margin: 0 4px; background: #ffffff1a; }
+.cf-zoom-slider { width: clamp(92px, 9vw, 152px); display: flex; align-items: center; }
+.cf-zoom-slider > * { width: 100%; }
 .zoom-range { width: clamp(78px,8vw,154px); height: 32px; }
 .timeline .zoom-range::-webkit-slider-runnable-track { background: linear-gradient(to right,#d0d6df var(--progress),#464b53 var(--progress)); }
 .track-scroll { flex: 1; min-height: 0; position: relative; overflow: auto; overscroll-behavior: contain; }

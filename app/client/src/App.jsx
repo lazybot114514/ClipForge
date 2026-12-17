@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { AlertCircle, CheckCircle2, Loader2, X } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
+import { GlassToaster } from '@/components/liquid-glass/glass-toast';
 import Inspector from './components/Inspector.jsx';
 import LeftPanel from './components/LeftPanel.jsx';
 import { AIIntegrationModal, CommandPalette, ExportModal, StorageModal, ProjectModal, ShortcutModal, PathModal } from './components/Modals.jsx';
@@ -107,9 +108,9 @@ function useKeys(openFiles, snapshot) {
 }
 
 export default function App() {
-  const { initApp, activeModal, setActiveModal, busyMessage, toasts, projectId, uploadFiles } = useEditorStore(useShallow(s => ({
+  const { initApp, activeModal, setActiveModal, busyMessage, projectId, uploadFiles } = useEditorStore(useShallow(s => ({
     initApp: s.initApp, activeModal: s.activeModal, setActiveModal: s.setActiveModal,
-    busyMessage: s.busyMessage, toasts: s.toasts, projectId: s.project?.id, uploadFiles: s.uploadFiles,
+    busyMessage: s.busyMessage, projectId: s.project?.id, uploadFiles: s.uploadFiles,
   })));
   const layout = useWorkspace();
   const input = useRef(null);
@@ -142,9 +143,13 @@ export default function App() {
     <Timeline height={layout.bottom}/>
     {Dialog && <Dialog onClose={() => setActiveModal(null)}/>}
     {busyMessage && <div role="status" className="busy"><Loader2 size={18} className="animate-spin accent"/>{busyMessage}</div>}
-    <div className="notices" aria-live="polite">{toasts.map(t => <div key={t.id} className={`notice ${t.tone}`}>
-      {t.tone === 'error' ? <AlertCircle size={18}/> : <CheckCircle2 size={18}/>}<span>{t.message}</span>
-      <button type="button" aria-label="关闭消息" onClick={() => useEditorStore.setState(s => ({ toasts:s.toasts.filter(n => n.id !== t.id) }))}><X size={16}/></button>
-    </div>)}</div>
+    <GlassToaster
+      side="bottom"
+      align="end"
+      offset={18}
+      title="工作台通知"
+      aria-label="工作台通知"
+      labels={{ less: '收起', clear: '清空' }}
+    />
   </div>;
 }

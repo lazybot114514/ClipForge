@@ -34,6 +34,38 @@
   width: min(460px, calc(100vw - 32px));
 }
 
+/* Liquid Glass Dialog host overrides — keep glass rim intact while scrolling inner content */
+.cf-glass-dialog {
+  width: min(580px, calc(100vw - 32px));
+  max-height: min(86vh, 780px);
+  border-radius: 26px !important;
+  padding: 0 !important;
+  gap: 0 !important;
+  display: flex;
+  flex-direction: column;
+  -webkit-app-region: no-drag;
+}
+
+.cf-glass-dialog.dialog-wide {
+  width: min(700px, calc(100vw - 32px));
+}
+
+.cf-glass-dialog.dialog-compact {
+  width: min(460px, calc(100vw - 32px));
+}
+
+.cf-glass-dialog .dialog-top {
+  background: rgba(255, 255, 255, 0.03);
+  border-top-left-radius: 26px;
+  border-top-right-radius: 26px;
+}
+
+.cf-glass-dialog .dialog-bottom {
+  background: rgba(0, 0, 0, 0.22);
+  border-bottom-left-radius: 26px;
+  border-bottom-right-radius: 26px;
+}
+
 .dialog-top {
   height: 54px;
   padding: 0 14px 0 20px;

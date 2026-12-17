@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { toast } from '@/components/liquid-glass/glass-toast';
 import { apiRequest } from '../utils/timecode.js';
 
 let saveTimer = null;
@@ -37,13 +38,16 @@ export const useEditorStore = create((set, get) => ({
   busyMessage: null,
   toasts: [],
 
-  // Toast helper
+  // Toast helper (bridged to Liquid Glass GlassToaster with gather ripple + stack)
   pushToast: (message, tone = 'info') => {
-    const id = Math.random().toString(36).slice(2, 8);
-    set((s) => ({ toasts: [...s.toasts.slice(-3), { id, message, tone }] }));
-    setTimeout(() => {
-      set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) }));
-    }, 3600);
+    if (!message) return;
+    if (tone === 'error') {
+      toast.error(message, { duration: 4800 });
+    } else if (tone === 'gold') {
+      toast.success(message, { duration: 3600 });
+    } else {
+      toast.info(message, { duration: 3000 });
+    }
   },
 
   setPlayhead: (t) => set({ playhead: Math.max(0, Number(t) || 0) }),

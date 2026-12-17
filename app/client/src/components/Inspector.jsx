@@ -131,8 +131,28 @@ function ClipInspector({ project, clip, track, executeActions }) {
     executeActions([{type:'style_all_subtitles',style:Object.fromEntries(allowed.map(k => [k,tx[k]]))}]);
   };
   return <>
-    <div className="inspector-tabs" role="group" aria-label="片段属性">
-      {tabs.map(key => <button key={key} aria-pressed={key === current} onClick={() => setTab(key)}>{labels[key]}</button>)}
+    <div className="inspector-tabs relative isolate" role="tablist" aria-label="片段属性">
+      {tabs.map(key => {
+        const selected = key === current;
+        return (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            aria-pressed={selected}
+            onClick={() => setTab(key)}
+          >
+            {selected && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0.5 inset-y-1.5 rounded-full bg-white/[0.11] ring-1 ring-[#46e3d2]/35"
+              />
+            )}
+            <span className="relative z-20">{labels[key]}</span>
+          </button>
+        );
+      })}
     </div>
     <div key={current} className="scroll-body clip-detail">
       <div className="clip-summary">

@@ -1,15 +1,11 @@
 .inspector { container: inspector / size; }
 .info-top, .inspector-tabs { border-bottom: 1px solid var(--seam); }
-.inspector-tabs { display: flex; flex-shrink: 0; padding: 0 7px; min-height: var(--bar); }
+.inspector-tabs { display: flex; flex-shrink: 0; padding: 4px 7px; min-height: var(--bar); gap: 2px; }
 .inspector-tabs button {
-  color: var(--sub); flex: 1; max-width: 88px; position: relative; font-size: 14px; min-width: 0;
+  color: var(--sub); flex: 1; max-width: 88px; position: relative; font-size: 13.5px; min-width: 0; border-radius: 999px;
 }
 .inspector-tabs button:hover { color: white; }
-.inspector-tabs button[aria-pressed=true] { font-weight: 600; color: var(--active); }
-.inspector-tabs button[aria-pressed=true]::after {
-  content: ""; width: 27px; height: 2px; border-radius: 2px; background: currentColor;
-  position: absolute; bottom: 0; left: calc(50% - 13.5px);
-}
+.inspector-tabs button[aria-selected="true"] { font-weight: 600; color: var(--active); }
 .project-detail, .clip-detail { padding: 0 var(--pad) 15px; }
 .project-identity { padding: 19px 0; border-bottom: 1px solid var(--seam); display: flex; align-items: center; gap: 13px; }
 .project-identity .icon-box { background: var(--field); color: var(--sub); width: 44px; height: 44px; border-radius: 8px; }

@@ -1,17 +1,14 @@
 .library { container: library / size; }
 .library-tabs {
-  flex: none; height: 68px; display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); padding: 0 6px;
+  flex: none; height: 68px; display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); padding: 4px 6px;
   border-bottom: 1px solid var(--seam);
 }
 .library-tabs button {
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 5px; color: var(--sub); font-size: 13px; line-height: 1.4;
+  gap: 4px; color: var(--sub); font-size: 12.5px; line-height: 1.3; border-radius: 12px;
 }
 .library-tabs button:hover { color: white; }
-.library-tabs button[aria-pressed="true"] { color: var(--active); font-weight: 600; }
-.library-tabs button[aria-pressed="true"]::after {
-  content:""; width: 28px; height: 2px; border-radius: 2px; position: absolute; bottom: 0; background: currentColor;
-}
+.library-tabs button[aria-selected="true"] { color: var(--active); font-weight: 600; }
 .library-body:not([hidden]), .bin-root, .ai-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .bin-tools { display: flex; padding: 14px calc(var(--pad) - 5px) 0 var(--pad); align-items: center; gap: 10px; flex: none; }
 .import-split { display: flex; align-items: center; }
