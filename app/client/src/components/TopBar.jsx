@@ -1,7 +1,6 @@
 import React from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { ChevronDown, Clapperboard, Cpu, FilePlus2, HardDrive, Keyboard, LayoutPanelLeft, Menu as Bars, Save, Search, Settings2, Upload } from 'lucide-react';
-import { GlassButton } from '@/components/liquid-glass';
 import { useEditorStore } from '../store/useEditorStore.js';
 import { apiRequest, formatBytes } from '../utils/timecode.js';
 import { Brand, Menu, MenuDivider, MenuItem } from './Controls.jsx';
@@ -111,18 +110,16 @@ export default function TopBar({ onReset, snapshot }) {
         <MenuDivider />
         <MenuItem icon={LayoutPanelLeft} onClick={onReset}>恢复默认布局</MenuItem>
       </LiteMenu>
-      <GlassButton
-        size="sm"
-        material="tinted"
+      <button
+        type="button"
         onClick={show('export')}
         disabled={!id}
         title="导出成片  (Ctrl+M)"
-        icon={<Upload size={14}/>}
-        iconPosition="start"
-        className="bg-[#23c7b7] text-[#052321] font-semibold !px-4"
+        className="cf-lite-cta"
       >
-        {job?.status === 'running' && job?.projectId === id ? `${job.percent || 0}%` : '导出'}
-      </GlassButton>
+        <Upload size={14}/>
+        <span>{job?.status === 'running' && job?.projectId === id ? `${job.percent || 0}%` : '导出'}</span>
+      </button>
     </div>
   </header>;
 }

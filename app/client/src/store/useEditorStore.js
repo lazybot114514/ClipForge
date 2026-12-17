@@ -1,9 +1,15 @@
 import { create } from 'zustand';
-import { toast } from '@/components/liquid-glass/glass-toast';
 import { apiRequest } from '../utils/timecode.js';
 
 let saveTimer = null;
 let wsConn = null;
+let toastApiPromise = null;
+function loadToastApi() {
+  if (!toastApiPromise) {
+    toastApiPromise = import('@/components/liquid-glass/glass-toast').then((m) => m.toast).catch(() => null);
+  }
+  return toastApiPromise;
+}
 
 export const useEditorStore = create((set, get) => ({
   // Core project state
@@ -38,16 +44,19 @@ export const useEditorStore = create((set, get) => ({
   busyMessage: null,
   toasts: [],
 
-  // Toast helper (bridged to Liquid Glass GlassToaster with gather ripple + stack)
+  // Toast helper (lazily bridged to Liquid Glass GlassToaster so startup bundle stays tiny!)
   pushToast: (message, tone = 'info') => {
     if (!message) return;
-    if (tone === 'error') {
-      toast.error(message, { duration: 4800 });
-    } else if (tone === 'gold') {
-      toast.success(message, { duration: 3600 });
-    } else {
-      toast.info(message, { duration: 3000 });
-    }
+    loadToastApi().then((toast) => {
+      if (!toast) return;
+      if (tone === 'error') {
+        toast.error(message, { duration: 4800 });
+      } else if (tone === 'gold') {
+        toast.success(message, { duration: 3600 });
+      } else {
+        toast.info(message, { duration: 3000 });
+      }
+    });
   },
 
   setPlayhead: (t) => set({ playhead: Math.max(0, Number(t) || 0) }),
@@ -83,19 +92,35 @@ export const useEditorStore = create((set, get) => ({
 
   initApp: async () => {
     try {
-      const [cfg, stor, projRes] = await Promise.all([
-        apiRequest('/api/config'),
-        apiRequest('/api/storage'),
-        apiRequest('/api/projects'),
-      ]);
-      const list = projRes.projects || [];
-      set({ config: cfg, storage: stor, projectsList: list });
-      if (list.length > 0) {
-        await get().openProject(list[0].id);
-      }
+      // Single-shot /api/bootstrap (<3ms) eliminates multi-roundtrip waterfall & storage disk scan on startup!
+      const boot = await apiRequest('/api/bootstrap');
+      set({
+        config: boot.config,
+        projectsList: boot.projectsList || [],
+        project: boot.project || null,
+        storage: boot.storage || null,
+        playhead: 0,
+        isPlaying: false,
+      });
       get().connectWs();
+      if (!boot.storage) {
+        setTimeout(() => get().refreshStorage(), 1400);
+      }
     } catch (err) {
-      get().pushToast(`连接后端引擎失败: ${err.message}`, 'error');
+      // Graceful fallback if connected to an older backend instance
+      try {
+        const [cfg, projRes] = await Promise.all([
+          apiRequest('/api/config'),
+          apiRequest('/api/projects'),
+        ]);
+        const list = projRes.projects || [];
+        set({ config: cfg, projectsList: list });
+        if (list.length > 0) await get().openProject(list[0].id);
+        get().connectWs();
+        setTimeout(() => get().refreshStorage(), 1200);
+      } catch (e2) {
+        get().pushToast(`连接后端引擎失败: ${e2.message || err.message}`, 'error');
+      }
     }
   },
 

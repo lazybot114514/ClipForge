@@ -61,7 +61,11 @@ if not "%CLIPFORGE_NO_OPEN%"=="1" (
     start "" /b powershell -NoProfile -WindowStyle Hidden -Command "for ($i=0; $i -lt 30; $i++) { Start-Sleep -Milliseconds 350; try { $r = Invoke-WebRequest -UseBasicParsing 'http://127.0.0.1:3210/api/health' -TimeoutSec 1; if ($r.StatusCode -eq 200) { Start-Process 'http://127.0.0.1:3210'; break } } catch {} }"
 )
 
-node "%APP_DIR%\resources\server\index.mjs"
+if exist "%APP_DIR%\resources\server\server.cjs" (
+    node "%APP_DIR%\resources\server\server.cjs"
+) else (
+    node "%APP_DIR%\resources\server\index.mjs"
+)
 if not %ERRORLEVEL%==0 (
     echo.
     echo [ClipForge] Engine exited with code %ERRORLEVEL%. Press any key to close...

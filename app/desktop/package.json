@@ -32,17 +32,17 @@
     ],
     "extraResources": [
       {
-        "from": "../server",
+        "from": "../server/dist",
         "to": "server",
         "filter": [
-          "**/*"
+          "server.cjs"
         ]
       },
       {
-        "from": "../server/node_modules",
-        "to": "server/node_modules",
+        "from": "../server",
+        "to": "server",
         "filter": [
-          "**/*"
+          "whisper_asr.py"
         ]
       },
       {

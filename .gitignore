@@ -9,6 +9,8 @@ share/
 
 # Build artifacts & local logs
 app/client/dist/
+app/server/dist/
+.build-cache/
 *.log
 *.lnk
 TASK.md

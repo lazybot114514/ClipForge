@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Frame, Gauge, Maximize, Mic, Minimize, Pause, Play, SkipBack, SkipForward, StepBack, StepForward, Volume2, VolumeX, Zap,
 } from 'lucide-react';
@@ -8,7 +8,8 @@ import { durationOf, findSelection, togglePlayback, stepFrame } from '../utils/e
 import { getGPUProcessor } from '../utils/gpuRenderer.js';
 import { AspectPicker, Brand, FpsPicker } from './Controls.jsx';
 import { PillButton, PillGroup, PillSep } from './GlassLite.jsx';
-import VoiceoverBar from './VoiceoverBar.jsx';
+
+const VoiceoverBar = lazy(() => import('./VoiceoverBar.jsx'));
 
 function hexToRgb(hex = '#00ff00') {
   const c = hex.replace('#', '');
@@ -696,13 +697,15 @@ export default function MonitorCanvas() {
       </div>
     </footer>
     {voiceoverOpen && (
-      <VoiceoverBar
-        onClose={() => {
-          setRecordingMute(false);
-          setVoiceoverOpen(false);
-        }}
-        onRecordingChange={setRecordingMute}
-      />
+      <Suspense fallback={null}>
+        <VoiceoverBar
+          onClose={() => {
+            setRecordingMute(false);
+            setVoiceoverOpen(false);
+          }}
+          onRecordingChange={setRecordingMute}
+        />
+      </Suspense>
     )}
   </section>;
 }

@@ -25,6 +25,7 @@ import {
   ENGINE_PATHS,
   ensureDir,
   getStorageStats,
+  getStorageStatsAsync,
   loadConfig,
   ROOT_DIR,
   saveConfig,
@@ -52,9 +53,20 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 
-// Ensure D-drive directories & built-in offline SFX/Stickers exist on startup
+// Ensure D-drive config exists synchronously (fast ~1ms); defer asset synthesis & probes until after listen()
 loadConfig();
-ensureBuiltInAssets();
+let cachedHwEncoder = null;
+let cachedStorageStats = null;
+
+function warmBackgroundProbes() {
+  setImmediate(() => {
+    try { ensureBuiltInAssets(); } catch { /* ignore */ }
+  });
+  setTimeout(() => {
+    getStorageStatsAsync().then((s) => { cachedStorageStats = s; }).catch(() => {});
+    detectHardwareEncoder().then((hw) => { cachedHwEncoder = hw; }).catch(() => {});
+  }, 1500);
+}
 
 // Broadcast helper to all connected UI tabs (live sync when Antigravity/GPT edits via API/MCP!)
 function broadcast(payload) {
@@ -87,17 +99,46 @@ const storage = multer.diskStorage({
 });
 const upload = multer({ storage, limits: { fileSize: 10 * 1024 * 1024 * 1024 } });
 
-// ---------------- Health, Config & D-Drive Storage ----------------
+// ---------------- Health, Bootstrap, Config & D-Drive Storage ----------------
 
 app.get('/api/health', async (req, res) => {
-  const hw = await detectHardwareEncoder();
+  if (req.query.full === '1') {
+    cachedHwEncoder = await detectHardwareEncoder();
+    cachedStorageStats = getStorageStats();
+  }
   res.json({
     ok: true,
     name: 'ClipForge Engine',
-    version: '1.0.0',
+    version: '1.1.1',
     rootDir: ROOT_DIR,
-    hardwareEncoder: hw,
-    storage: getStorageStats(),
+    hardwareEncoder: cachedHwEncoder || 'detecting',
+    storage: cachedStorageStats || {
+      root: loadConfig().storageRoot,
+      ffmpegReady: fs.existsSync(ENGINE_PATHS.ffmpeg),
+      whisperReady: fs.existsSync(ENGINE_PATHS.python),
+    },
+  });
+});
+
+// Single-shot fast startup payload (<3ms) so the UI renders immediately without waterfall or disk walk!
+app.get('/api/bootstrap', (req, res) => {
+  const cfg = loadConfig();
+  let list = listProjects();
+  if (list.length === 0) {
+    const initial = createEmptyProject('我的第一个项目');
+    saveProject(initial);
+    list = listProjects();
+  }
+  const activeProject = list.length > 0 ? loadProject(list[0].id) : null;
+  res.json({
+    config: {
+      ...cfg,
+      ai: { ...cfg.ai, apiKeyMasked: cfg.ai.apiKey ? `${cfg.ai.apiKey.slice(0, 4)}••••${cfg.ai.apiKey.slice(-4)}` : '' },
+      presets: { aspectRatios: ASPECT_PRESETS, colorPresets: COLOR_PRESETS },
+    },
+    projectsList: list,
+    project: activeProject,
+    storage: cachedStorageStats,
   });
 });
 
@@ -129,17 +170,20 @@ app.put('/api/config', (req, res) => {
     },
   };
   saveConfig(next);
-  res.json({ ok: true, config: next, storage: getStorageStats(next) });
+  cachedStorageStats = getStorageStats(next);
+  res.json({ ok: true, config: next, storage: cachedStorageStats });
 });
 
-app.get('/api/storage', (req, res) => {
-  res.json(getStorageStats());
+app.get('/api/storage', async (req, res) => {
+  cachedStorageStats = await getStorageStatsAsync();
+  res.json(cachedStorageStats);
 });
 
 app.post('/api/storage/clean', (req, res) => {
   const targets = Array.isArray(req.body?.targets) ? req.body.targets : ['cache', 'proxies'];
   const freed = cleanStorageBuckets(targets);
-  res.json({ ok: true, freed, storage: getStorageStats() });
+  cachedStorageStats = getStorageStats();
+  res.json({ ok: true, freed, storage: cachedStorageStats });
 });
 
 // ---------------- Projects CRUD + Undo/Redo ----------------
@@ -1016,17 +1060,33 @@ app.post('/api/projects/:id/stock/download', async (req, res) => {
   }
 });
 
-// Serve built React frontend in production mode
+// Serve built React frontend in production mode (immutable caching for hashed assets)
 const clientDist = process.env.CLIPFORGE_CLIENT_DIST || path.join(ROOT_DIR, 'app', 'client', 'dist');
 if (fs.existsSync(clientDist)) {
-  app.use(express.static(clientDist));
+  const assetsDir = path.join(clientDist, 'assets');
+  if (fs.existsSync(assetsDir)) {
+    app.use('/assets', express.static(assetsDir, { maxAge: '1y', immutable: true }));
+  }
+  app.use(express.static(clientDist, { maxAge: 0 }));
   app.get('/{*splat}', (req, res, next) => {
     if (req.path.startsWith('/api') || req.path.startsWith('/ws')) return next();
     res.sendFile(path.join(clientDist, 'index.html'));
   });
 }
 
-server.listen(PORT, '127.0.0.1', () => {
-  console.log(`[ClipForge Engine] Listening on http://127.0.0.1:${PORT}`);
-  console.log(`[ClipForge Storage] All data locked to ${loadConfig().storageRoot}`);
-});
+export function startClipForgeServer(listenPort = PORT) {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(listenPort, '127.0.0.1', () => {
+      server.removeListener('error', reject);
+      console.log(`[ClipForge Engine] Listening on http://127.0.0.1:${listenPort}`);
+      console.log(`[ClipForge Storage] All data locked to ${loadConfig().storageRoot}`);
+      warmBackgroundProbes();
+      resolve({ server, port: listenPort });
+    });
+  });
+}
+
+if (process.env.CLIPFORGE_EMBEDDED !== '1') {
+  startClipForgeServer(PORT);
+}

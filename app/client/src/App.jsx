@@ -1,10 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { Loader2 } from 'lucide-react';
-import { GlassToaster } from '@/components/liquid-glass/glass-toast';
 import Inspector from './components/Inspector.jsx';
 import LeftPanel from './components/LeftPanel.jsx';
-import { AIIntegrationModal, CommandPalette, ExportModal, StorageModal, ProjectModal, ShortcutModal, PathModal } from './components/Modals.jsx';
 import MonitorCanvas from './components/MonitorCanvas.jsx';
 import Timeline from './components/Timeline.jsx';
 import TopBar, { saveSnapshot } from './components/TopBar.jsx';
@@ -12,10 +10,9 @@ import { useStoredValue } from './components/Controls.jsx';
 import { useEditorStore } from './store/useEditorStore.js';
 import { dragPointer, durationOf, runEdit, stepFrame, togglePlayback } from './utils/editor.js';
 
-const dialogs = {
-  export: ExportModal, storage: StorageModal, 'ai-connect': AIIntegrationModal,
-  command: CommandPalette, create: ProjectModal, shortcuts: ShortcutModal, link: PathModal,
-};
+const ModalSwitch = lazy(() => import('./components/ModalSwitch.jsx'));
+const LazyToaster = lazy(() => import('./components/LazyToaster.jsx'));
+
 const clamp = (value, min, max) => Math.max(min, Math.min(value, max));
 const dimensions = () => ({ w: window.innerWidth, h: window.innerHeight });
 
@@ -120,9 +117,13 @@ export default function App() {
     s.setLeftTab('media');
     input.current?.click();
   }, []);
+  const [toasterReady, setToasterReady] = useState(false);
   useKeys(openFiles, saveSnapshot);
   useEffect(() => { initApp(); }, [initApp]);
-  const Dialog = dialogs[activeModal];
+  useEffect(() => {
+    const id = setTimeout(() => setToasterReady(true), 700);
+    return () => clearTimeout(id);
+  }, []);
   const windows = window.clipforgeDesktop?.platform === 'win32';
   return <div className={`studio ${windows ? 'win-app' : ''}`}
     onDragOver={e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
@@ -141,15 +142,16 @@ export default function App() {
     </main>
     <div {...layout.props('bottom')}/>
     <Timeline height={layout.bottom}/>
-    {Dialog && <Dialog onClose={() => setActiveModal(null)}/>}
+    {activeModal && (
+      <Suspense fallback={null}>
+        <ModalSwitch activeModal={activeModal} onClose={() => setActiveModal(null)} />
+      </Suspense>
+    )}
     {busyMessage && <div role="status" className="busy"><Loader2 size={18} className="animate-spin accent"/>{busyMessage}</div>}
-    <GlassToaster
-      side="bottom"
-      align="end"
-      offset={18}
-      title="工作台通知"
-      aria-label="工作台通知"
-      labels={{ less: '收起', clear: '清空' }}
-    />
+    {toasterReady && (
+      <Suspense fallback={null}>
+        <LazyToaster />
+      </Suspense>
+    )}
   </div>;
 }

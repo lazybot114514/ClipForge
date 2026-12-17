@@ -22,7 +22,8 @@ import {
   GlassSlideToConfirm,
   GlassTabs,
 } from '@/components/liquid-glass';
-import { Modal, Switch } from './Controls.jsx';
+import { Switch } from './Controls.jsx';
+import { Modal } from './GlassModal.jsx';
 
 /* ======================== 1. EXPORT MODAL ======================== */
 export function ExportModal({ onClose }) {

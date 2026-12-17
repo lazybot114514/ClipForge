@@ -1,10 +1,5 @@
-import React, { Children, Fragment, isValidElement, useCallback, useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, X } from 'lucide-react';
-import {
-  GlassDialog,
-  GlassDialogContent,
-  GlassDialogTitle,
-} from '@/components/liquid-glass/glass-dialog';
+import React, { Children, Fragment, isValidElement, useEffect, useState } from 'react';
+import { Check, ChevronDown } from 'lucide-react';
 import { ASPECTS } from '../utils/editor.js';
 import { LiteMenu, LiteSwitch, useMenuClose } from './GlassLite.jsx';
 
@@ -145,51 +140,6 @@ export function FpsPicker({ value = 30, onChange, disabled, align = 'right' }) {
       <span className="ratio-value">{fps} fps</span>{name}
     </MenuItem>)}
   </Menu>;
-}
-
-export function Modal({ title, onClose, children, icon: Icon, className = '', footer }) {
-  const [open, setOpen] = useState(true);
-  const closingRef = useRef(false);
-  const timerRef = useRef(null);
-
-  const requestClose = useCallback(() => {
-    if (closingRef.current) return;
-    closingRef.current = true;
-    setOpen(false);
-    timerRef.current = setTimeout(() => {
-      onClose?.();
-    }, 155);
-  }, [onClose]);
-
-  useEffect(() => () => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-  }, []);
-
-  return (
-    <GlassDialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) requestClose();
-      }}
-    >
-      <GlassDialogContent
-        dim={0.48}
-        tint={0.72}
-        blur={12}
-        className={`cf-glass-dialog ${className}`}
-      >
-        <header className="dialog-top">
-          {Icon && <Icon size={20} />}
-          <GlassDialogTitle className="flex-1 min-w-0 truncate text-[16px] font-semibold text-[var(--ink)]">
-            {title}
-          </GlassDialogTitle>
-          <IconButton label="关闭" shortcut="Esc" icon={X} onClick={requestClose} />
-        </header>
-        <div className="dialog-content">{children}</div>
-        {footer && <footer className="dialog-bottom">{footer}</footer>}
-      </GlassDialogContent>
-    </GlassDialog>
-  );
 }
 
 export function useStoredValue(key, initial) {

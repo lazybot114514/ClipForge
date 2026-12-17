@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { Suspense, lazy, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
   ArrowLeftToLine, ArrowRightToLine, Blend, Captions, CircleOff, Clapperboard, Eclipse, Focus, Layers, Moon, Palette,
@@ -9,8 +9,9 @@ import { apiRequest, formatShortTime } from '../utils/timecode.js';
 import { findSelection, selectNewCaption } from '../utils/editor.js';
 import { IconButton } from './Controls.jsx';
 import { PillTabs } from './GlassLite.jsx';
-import AssetsPanel from './AssetsPanel.jsx';
 import MediaBin from './MediaBin.jsx';
+
+const AssetsPanel = lazy(() => import('./AssetsPanel.jsx'));
 
 const tabs = [
   ['media', '媒体', Clapperboard], ['assets', '素材库', Layers], ['captions', '字幕', Captions],
@@ -247,7 +248,7 @@ export default function LeftPanel({ width, openFiles }) {
       })}
     </nav>
     <div hidden={leftTab !== 'media'} className="library-body"><MediaBin project={project} openFiles={openFiles}/></div>
-    {leftTab === 'assets' && <AssetsPanel project={project} selectedClipId={selectedClipId}/>}
+    {leftTab === 'assets' && <Suspense fallback={null}><AssetsPanel project={project} selectedClipId={selectedClipId}/></Suspense>}
     {['looks','transitions'].includes(leftTab) && <Presets key={leftTab} project={project} selectedClipId={selectedClipId} looks={leftTab === 'looks'}/>}
     {leftTab === 'captions' && <CaptionPane project={project} selectedClipId={selectedClipId}/>}
     <div hidden={leftTab !== 'ai'} className="library-body"><AiPane/></div>

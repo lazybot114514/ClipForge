@@ -1,8 +1,9 @@
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const __dir = typeof __dirname !== 'undefined' ? __dirname : path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_DIR = process.env.CLIPFORGE_ROOT || 'D:\\antigravity\\ClipForge';
 
 const DEFAULT_CONFIG = {
@@ -49,12 +50,12 @@ function resolveBinary(name, fallbackDir) {
 }
 
 export const ENGINE_PATHS = {
-  ffmpeg: resolveBinary('ffmpeg.exe', path.resolve(__dirname, '..', 'engine', 'ffmpeg')),
-  ffprobe: resolveBinary('ffprobe.exe', path.resolve(__dirname, '..', 'engine', 'ffmpeg')),
+  ffmpeg: resolveBinary('ffmpeg.exe', path.resolve(__dir, '..', 'engine', 'ffmpeg')),
+  ffprobe: resolveBinary('ffprobe.exe', path.resolve(__dir, '..', 'engine', 'ffmpeg')),
   python: fs.existsSync(path.join(ROOT_DIR, 'engine', 'pyvenv', 'Scripts', 'python.exe'))
     ? path.join(ROOT_DIR, 'engine', 'pyvenv', 'Scripts', 'python.exe')
     : 'python',
-  whisperScript: path.join(__dirname, 'whisper_asr.py'),
+  whisperScript: path.join(__dir, 'whisper_asr.py'),
 };
 
 export const CONFIG_FILE = path.join(ROOT_DIR, 'data', 'config.json');
@@ -123,6 +124,47 @@ export function getDirSizeBytes(dirPath) {
     }
   }
   return total;
+}
+
+export async function getDirSizeBytesAsync(dirPath) {
+  let total = 0;
+  try {
+    const entries = await fsp.readdir(dirPath, { withFileTypes: true });
+    for (const entry of entries) {
+      const full = path.join(dirPath, entry.name);
+      try {
+        if (entry.isDirectory()) {
+          total += await getDirSizeBytesAsync(full);
+        } else if (entry.isFile()) {
+          const st = await fsp.stat(full);
+          total += st.size;
+        }
+      } catch {
+        // ignore transient files
+      }
+    }
+  } catch {
+    return 0;
+  }
+  return total;
+}
+
+export async function getStorageStatsAsync(cfg = loadConfig()) {
+  const buckets = {};
+  let totalBytes = 0;
+  const entries = Object.entries(cfg.paths);
+  const sizes = await Promise.all(entries.map(([, dirPath]) => getDirSizeBytesAsync(dirPath)));
+  entries.forEach(([key, dirPath], i) => {
+    buckets[key] = { path: dirPath, bytes: sizes[i] };
+    totalBytes += sizes[i];
+  });
+  return {
+    root: cfg.storageRoot,
+    totalBytes,
+    buckets,
+    ffmpegReady: fs.existsSync(ENGINE_PATHS.ffmpeg) && fs.existsSync(ENGINE_PATHS.ffprobe),
+    whisperReady: fs.existsSync(ENGINE_PATHS.python),
+  };
 }
 
 export function getStorageStats(cfg = loadConfig()) {

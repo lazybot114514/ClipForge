@@ -5,9 +5,24 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#151619" />
     <title>ClipForge</title>
+    <style>
+      html, body, #root { margin: 0; width: 100%; height: 100%; background: #101114; color: #f3f5f7; overflow: hidden; font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; }
+      .cf-boot { display: flex; flex-direction: column; width: 100%; height: 100%; gap: 6px; padding: 0 6px 6px; box-sizing: border-box; }
+      .cf-boot-bar { height: 48px; margin: 0 -6px; background: #151619; border-bottom: 1px solid rgba(255,255,255,.07); display: flex; align-items: center; padding: 0 16px; gap: 10px; font-weight: 600; font-size: 15px; }
+      .cf-boot-dot { width: 18px; height: 18px; border-radius: 5px; background: linear-gradient(135deg, #46e3d2, #1ea79a); }
+      .cf-boot-main { flex: 1; display: grid; grid-template-columns: 26% 1fr 23%; gap: 6px; min-height: 0; }
+      .cf-boot-pane { background: #1d1f23; border-radius: 9px; border: 1px solid rgba(255,255,255,.05); }
+      .cf-boot-tl { height: 36%; background: #1d1f23; border-radius: 9px; border: 1px solid rgba(255,255,255,.05); }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="cf-boot" aria-hidden="true">
+        <div class="cf-boot-bar"><span class="cf-boot-dot"></span><span>ClipForge</span></div>
+        <div class="cf-boot-main"><div class="cf-boot-pane"></div><div class="cf-boot-pane"></div><div class="cf-boot-pane"></div></div>
+        <div class="cf-boot-tl"></div>
+      </div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
