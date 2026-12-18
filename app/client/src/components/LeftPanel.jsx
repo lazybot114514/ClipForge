@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import {
   ArrowLeftToLine, ArrowRightToLine, Blend, Captions, CircleOff, Clapperboard, Eclipse, Focus, Layers, Moon, Palette,
-  Plus, Scissors, Send, Settings2, Sparkles, Sun, Trash2, Undo2,
+  Plus, Scissors, Send, Settings2, Sparkles, Sun, Trash2, Undo2, Volume2,
 } from 'lucide-react';
 import { useEditorStore } from '../store/useEditorStore.js';
 import { apiRequest, formatShortTime } from '../utils/timecode.js';
@@ -12,6 +12,7 @@ import { PillTabs } from './GlassLite.jsx';
 import MediaBin from './MediaBin.jsx';
 
 const AssetsPanel = lazy(() => import('./AssetsPanel.jsx'));
+const TtsPanel = lazy(() => import('./TtsPanel.jsx'));
 
 const tabs = [
   ['media', '媒体', Clapperboard], ['assets', '素材库', Layers], ['captions', '字幕', Captions],
@@ -83,18 +84,47 @@ function Presets({ project, selectedClipId, looks }) {
 }
 
 function CaptionPane({ project, selectedClipId }) {
-  const { selectClip, setPlayhead, executeActions, pushToast, runAutoCaptions, asrStatus, busyMessage, preferred } =
+  const { selectClip, setPlayhead, executeActions, pushToast, runAutoCaptions, asrStatus, busyMessage, preferred, defaultVoice, defaultSpeed, refreshStorage } =
     useEditorStore(useShallow(s => ({
       selectClip:s.selectClip, setPlayhead:s.setPlayhead, executeActions:s.executeActions, pushToast:s.pushToast,
-      runAutoCaptions:s.runAutoCaptions, asrStatus:s.asrStatus, busyMessage:s.busyMessage, preferred:s.config?.preferences?.defaultWhisperModel,
+      runAutoCaptions:s.runAutoCaptions, asrStatus:s.asrStatus, busyMessage:s.busyMessage,
+      preferred:s.config?.preferences?.defaultWhisperModel,
+      defaultVoice:s.config?.tts?.defaultVoice,
+      defaultSpeed:s.config?.tts?.speed,
+      refreshStorage:s.refreshStorage,
     })));
+  const [subTab, setSubTab] = useState('captions'); // 'captions' | 'tts'
   const [whisperModel, setWhisperModel] = useState(preferred || 'base');
+  const [speakingId, setSpeakingId] = useState(null);
   const srtInputRef = useRef(null);
   const subtitleClips = (project?.tracks || []).filter(t => t.type === 'text').flatMap(t => t.clips).sort((a,b) => a.start - b.start);
   const { clip } = findSelection(project, selectedClipId);
   const primaryVideoClipId = (['audio','video'].includes(clip?.type) ? clip.id : null)
     || project?.tracks.find(t => t.id === 'track_v1')?.clips[0]?.id
     || project?.tracks.find(t => t.type === 'video' && t.clips.length)?.clips[0]?.id;
+
+  const handleSpeakCaption = async (sc) => {
+    if (!project || speakingId) return;
+    setSpeakingId(sc.id);
+    try {
+      const res = await apiRequest(`/api/projects/${project.id}/tts/speak`, {
+        method: 'POST',
+        body: {
+          clipId: sc.id,
+          voice: defaultVoice,
+          speed: defaultSpeed || 1.0,
+          syncSubtitleDuration: true,
+        },
+      });
+      useEditorStore.setState({ project: res.project });
+      refreshStorage();
+      pushToast(`已朗读「${(sc.text?.content || '').slice(0, 10)}」并入人声 A1 轨`, 'gold');
+    } catch (err) {
+      pushToast(err.message, 'error');
+    } finally {
+      setSpeakingId(null);
+    }
+  };
 
   const handleSrtUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -144,6 +174,24 @@ function CaptionPane({ project, selectedClipId }) {
 
   return <div className="scroll-body pane-pad caption-pane">
     <div className="section-header">
+      <PillTabs
+        aria-label="字幕与文字转朗读"
+        size="sm"
+        accent
+        value={subTab}
+        onValueChange={setSubTab}
+        options={[
+          { value: 'captions', label: '字幕与识别' },
+          { value: 'tts', label: '文字转朗读' },
+        ]}
+      />
+    </div>
+    {subTab === 'tts' ? (
+      <Suspense fallback={<p className="section-tip">正在加载朗读面板…</p>}>
+        <TtsPanel project={project} />
+      </Suspense>
+    ) : <>
+    <div className="section-header">
       <button className="btn main slim" onClick={() => selectNewCaption(useEditorStore.getState())}><Plus size={16}/>新建字幕</button>
       <div className="flex items-center gap-3">
         <button className="text-link" onClick={() => srtInputRef.current?.click()}>导入 SRT</button>
@@ -168,9 +216,11 @@ function CaptionPane({ project, selectedClipId }) {
         <small className="mono">{formatShortTime(sc.start)} – {formatShortTime(sc.start + sc.duration)}</small>
         <span>{sc.text?.content}</span>
       </button>
+      <IconButton icon={Volume2} size={15} label="文字转朗读" disabled={speakingId === sc.id} onClick={() => handleSpeakCaption(sc)}/>
       <IconButton icon={Scissors} size={16} label="同步剪掉字幕和对应画面" onClick={() => handleTextCutVideo(sc)}/>
       <IconButton icon={Trash2} size={16} className="danger" label="只删除字幕" onClick={() => executeActions([{type:'delete_clip',clipId:sc.id}])}/>
     </div>)}
+    </>}
   </div>;
 }
 

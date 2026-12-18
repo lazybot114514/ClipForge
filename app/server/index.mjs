@@ -44,6 +44,12 @@ import {
   uid,
   undoProject,
 } from './projectStore.mjs';
+import {
+  cloneSiliconFlowVoice,
+  deleteSiliconFlowVoice,
+  listAllVoices,
+  synthesizeSpeech,
+} from './ttsEngine.mjs';
 
 const PORT = Number(process.env.CLIPFORGE_PORT || 3210);
 const app = express();
@@ -120,6 +126,26 @@ app.get('/api/health', async (req, res) => {
   });
 });
 
+function sanitizeConfigForClient(cfg) {
+  const maskKey = (k) => (k ? `${k.slice(0, 4)}••••${k.slice(-4)}` : '');
+  return {
+    ...cfg,
+    ai: {
+      ...cfg.ai,
+      apiKey: '',
+      apiKeyMasked: maskKey(cfg.ai?.apiKey),
+      hasApiKey: Boolean(cfg.ai?.apiKey),
+    },
+    tts: {
+      ...(cfg.tts || {}),
+      apiKey: '',
+      apiKeyMasked: maskKey(cfg.tts?.apiKey),
+      hasApiKey: Boolean(cfg.tts?.apiKey),
+    },
+    presets: { aspectRatios: ASPECT_PRESETS, colorPresets: COLOR_PRESETS },
+  };
+}
+
 // Single-shot fast startup payload (<3ms) so the UI renders immediately without waterfall or disk walk!
 app.get('/api/bootstrap', (req, res) => {
   const cfg = loadConfig();
@@ -131,11 +157,7 @@ app.get('/api/bootstrap', (req, res) => {
   }
   const activeProject = list.length > 0 ? loadProject(list[0].id) : null;
   res.json({
-    config: {
-      ...cfg,
-      ai: { ...cfg.ai, apiKeyMasked: cfg.ai.apiKey ? `${cfg.ai.apiKey.slice(0, 4)}••••${cfg.ai.apiKey.slice(-4)}` : '' },
-      presets: { aspectRatios: ASPECT_PRESETS, colorPresets: COLOR_PRESETS },
-    },
+    config: sanitizeConfigForClient(cfg),
     projectsList: list,
     project: activeProject,
     storage: cachedStorageStats,
@@ -143,27 +165,38 @@ app.get('/api/bootstrap', (req, res) => {
 });
 
 app.get('/api/config', (req, res) => {
-  const cfg = loadConfig();
-  res.json({
-    ...cfg,
-    ai: { ...cfg.ai, apiKeyMasked: cfg.ai.apiKey ? `${cfg.ai.apiKey.slice(0, 4)}••••${cfg.ai.apiKey.slice(-4)}` : '' },
-    presets: { aspectRatios: ASPECT_PRESETS, colorPresets: COLOR_PRESETS },
-  });
+  res.json(sanitizeConfigForClient(loadConfig()));
 });
 
 app.put('/api/config', (req, res) => {
   const current = loadConfig();
   const body = req.body || {};
+  const nextTts = {
+    ...(current.tts || {}),
+    ...(body.tts || {}),
+    apiKey: body.tts?.clearApiKey
+      ? ''
+      : (body.tts?.apiKey !== undefined && String(body.tts.apiKey).trim() !== '' ? String(body.tts.apiKey).trim() : (current.tts?.apiKey || '')),
+  };
+  delete nextTts.apiKeyMasked;
+  delete nextTts.hasApiKey;
+  delete nextTts.clearApiKey;
+
+  const nextAi = {
+    ...current.ai,
+    ...(body.ai || {}),
+    // Keep existing API key if UI sends blank mask
+    apiKey: body.ai?.apiKey !== undefined && body.ai.apiKey !== '' ? body.ai.apiKey : current.ai.apiKey,
+  };
+  delete nextAi.apiKeyMasked;
+  delete nextAi.hasApiKey;
+
   const next = {
     ...current,
     paths: { ...current.paths, ...(body.paths || {}) },
     preferences: { ...current.preferences, ...(body.preferences || {}) },
-    ai: {
-      ...current.ai,
-      ...(body.ai || {}),
-      // Keep existing API key if UI sends blank mask
-      apiKey: body.ai?.apiKey !== undefined && body.ai.apiKey !== '' ? body.ai.apiKey : current.ai.apiKey,
-    },
+    ai: nextAi,
+    tts: nextTts,
     stock: {
       ...current.stock,
       ...(body.stock || {}),
@@ -171,7 +204,7 @@ app.put('/api/config', (req, res) => {
   };
   saveConfig(next);
   cachedStorageStats = getStorageStats(next);
-  res.json({ ok: true, config: next, storage: cachedStorageStats });
+  res.json({ ok: true, config: sanitizeConfigForClient(next), storage: cachedStorageStats });
 });
 
 app.get('/api/storage', async (req, res) => {
@@ -1055,6 +1088,248 @@ app.post('/api/projects/:id/stock/download', async (req, res) => {
     }
     broadcast({ type: 'project:updated', projectId: finalProj.id, project: finalProj, source: 'stock-download' });
     res.json({ ok: true, media, localFile, project: finalProj });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ---------------- Text-to-Speech (文字转朗读 · 硅基流动 CosyVoice2 + 声音克隆 + 本机离线保底) ----------------
+
+app.get('/api/tts/voices', async (req, res) => {
+  try {
+    const data = await listAllVoices(loadConfig());
+    res.json({ ok: true, ...data });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/tts/preview', async (req, res) => {
+  const cfg = loadConfig();
+  const tempDir = path.join(cfg.paths.cache, 'temp');
+  ensureDir(tempDir);
+  const previewWav = path.join(tempDir, `tts_preview_${uid('pv')}.wav`);
+  try {
+    const text = String(req.body?.text || '你好，欢迎使用 ClipForge 文字转朗读。').slice(0, 120);
+    await synthesizeSpeech({
+      text,
+      voice: req.body?.voice,
+      speed: req.body?.speed ?? 1.0,
+      gain: req.body?.gain ?? 0,
+      cfg,
+      outPath: previewWav,
+    });
+    const buf = fs.readFileSync(previewWav);
+    res.setHeader('Content-Type', 'audio/wav');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(buf);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  } finally {
+    fs.rmSync(previewWav, { force: true });
+  }
+});
+
+app.post('/api/tts/voices/clone', upload.single('audio'), async (req, res) => {
+  try {
+    if (!req.file) return res.status(400).json({ error: '请上传 8–25 秒清晰的参考人声音频文件' });
+    const voice = await cloneSiliconFlowVoice({
+      audioFilePath: req.file.path,
+      customName: req.body?.customName,
+      referenceText: req.body?.referenceText,
+      cfg: loadConfig(),
+    });
+    res.json({ ok: true, voice });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  } finally {
+    if (req.file?.path) fs.rmSync(req.file.path, { force: true });
+  }
+});
+
+app.delete('/api/tts/voices', async (req, res) => {
+  try {
+    const uri = req.body?.uri || req.query?.uri;
+    const out = await deleteSiliconFlowVoice({ uri, cfg: loadConfig() });
+    res.json(out);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/projects/:id/tts/speak', async (req, res) => {
+  try {
+    const project = loadProject(req.params.id);
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+
+    const cfg = loadConfig();
+    const {
+      text: rawText,
+      clipId,
+      voice,
+      speed = 1.0,
+      gain = 0,
+      startTime,
+      addSubtitle = false,
+      syncSubtitleDuration = true,
+    } = req.body || {};
+
+    let targetText = String(rawText || '').trim();
+    let targetStart = Math.max(0, Number(startTime ?? 0));
+    let sourceSubtitleClip = null;
+
+    if (clipId) {
+      const found = findClip(project, clipId);
+      if (!found) return res.status(404).json({ error: '未找到指定字幕片段' });
+      sourceSubtitleClip = found.clip;
+      if (!targetText) targetText = String(found.clip.text?.content || '').trim();
+      if (startTime === undefined) targetStart = Math.max(0, Number(found.clip.start || 0));
+    }
+
+    if (!targetText) return res.status(400).json({ error: '请输入要朗读的文字内容' });
+
+    const stamp = new Date().toLocaleTimeString('zh-CN', { hour12: false }).replace(/:/g, '');
+    const shortLabel = targetText.replace(/[\\/:*?"<>|\r\n]/g, '').slice(0, 12) || '朗读';
+    const wavPath = path.join(cfg.paths.media, `tts_${stamp}_${uid('tts')}.wav`);
+    const synth = await synthesizeSpeech({
+      text: targetText,
+      voice,
+      speed,
+      gain,
+      cfg,
+      outPath: wavPath,
+    });
+
+    const displayName = `朗读_${shortLabel}.wav`;
+    const media = await ingestMediaIntoProject(project, wavPath, displayName);
+
+    const dialogueTrack = project.tracks.find((t) => t.id === 'track_a1')
+      || project.tracks.find((t) => t.type === 'audio' && t.role === 'dialogue')
+      || project.tracks.find((t) => t.type === 'audio');
+
+    const prevIds = new Set((dialogueTrack?.clips || []).map((c) => c.id));
+    const actions = [{
+      type: 'add_clip',
+      mediaId: media.id,
+      trackId: dialogueTrack?.id,
+      clipType: 'audio',
+      name: `朗读 · ${shortLabel}`,
+      start: targetStart,
+      duration: media.duration,
+    }];
+
+    if (addSubtitle && !sourceSubtitleClip) {
+      actions.push({
+        type: 'add_subtitle',
+        text: targetText,
+        start: targetStart,
+        duration: media.duration,
+      });
+    }
+
+    const { project: updated, log } = applyActions(project, actions);
+
+    // Optionally align the source subtitle clip duration to match the generated speech cleanly
+    if (sourceSubtitleClip && syncSubtitleDuration) {
+      for (const tr of updated.tracks) {
+        const sub = tr.clips.find((c) => c.id === sourceSubtitleClip.id);
+        if (sub) {
+          sub.duration = Number(Math.max(0.3, media.duration).toFixed(3));
+          break;
+        }
+      }
+    }
+
+    const finalProject = saveProject(updated, { recordUndo: true, prevSnapshot: project });
+    const newClip = finalProject.tracks.find((t) => t.id === dialogueTrack?.id)?.clips.find((c) => !prevIds.has(c.id));
+    broadcast({ type: 'project:updated', projectId: finalProject.id, project: finalProject, source: 'tts' });
+
+    res.json({
+      ok: true,
+      media,
+      clipId: newClip?.id,
+      providerUsed: synth.providerUsed,
+      voiceUsed: synth.voiceUsed,
+      log,
+      project: finalProject,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/projects/:id/tts/batch-subtitles', async (req, res) => {
+  try {
+    const project = loadProject(req.params.id);
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+
+    const cfg = loadConfig();
+    const { voice, speed = 1.0, gain = 0, syncSubtitleDuration = true } = req.body || {};
+
+    const textClips = project.tracks
+      .filter((t) => t.type === 'text' && !t.hidden)
+      .flatMap((t) => t.clips)
+      .filter((c) => c.text?.content?.trim())
+      .sort((a, b) => a.start - b.start);
+
+    if (textClips.length === 0) {
+      return res.status(400).json({ error: '时间线上还没有字幕片段，请先添加或识别字幕' });
+    }
+
+    const dialogueTrack = project.tracks.find((t) => t.id === 'track_a1')
+      || project.tracks.find((t) => t.type === 'audio' && t.role === 'dialogue')
+      || project.tracks.find((t) => t.type === 'audio');
+
+    const prevSnapshot = structuredClone(project);
+    let working = project;
+    let cursor = 0;
+    let count = 0;
+    let providerUsed = 'siliconflow';
+
+    for (const sub of textClips) {
+      const content = sub.text.content.trim();
+      const stamp = new Date().toLocaleTimeString('zh-CN', { hour12: false }).replace(/:/g, '');
+      const shortLabel = content.replace(/[\\/:*?"<>|\r\n]/g, '').slice(0, 12) || `字幕${count + 1}`;
+      const wavPath = path.join(cfg.paths.media, `tts_batch_${stamp}_${uid('tts')}.wav`);
+      const synth = await synthesizeSpeech({ text: content, voice, speed, gain, cfg, outPath: wavPath });
+      providerUsed = synth.providerUsed;
+
+      const media = await ingestMediaIntoProject(working, wavPath, `朗读_${shortLabel}.wav`);
+      const placeAt = Number(Math.max(sub.start, cursor).toFixed(3));
+      const { project: nextProj } = applyActions(working, [{
+        type: 'add_clip',
+        mediaId: media.id,
+        trackId: dialogueTrack?.id,
+        clipType: 'audio',
+        name: `朗读 · ${shortLabel}`,
+        start: placeAt,
+        duration: media.duration,
+      }]);
+      working = nextProj;
+
+      if (syncSubtitleDuration) {
+        for (const tr of working.tracks) {
+          const targetSub = tr.clips.find((c) => c.id === sub.id);
+          if (targetSub) {
+            targetSub.start = placeAt;
+            targetSub.duration = Number(Math.max(0.3, media.duration).toFixed(3));
+            break;
+          }
+        }
+      }
+      cursor = placeAt + media.duration + 0.08;
+      count += 1;
+    }
+
+    const finalProject = saveProject(working, { recordUndo: true, prevSnapshot });
+    broadcast({ type: 'project:updated', projectId: finalProject.id, project: finalProject, source: 'tts-batch' });
+
+    res.json({
+      ok: true,
+      count,
+      providerUsed,
+      project: finalProject,
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

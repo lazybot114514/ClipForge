@@ -31,6 +31,15 @@ const DEFAULT_CONFIG = {
     apiKey: '',
     model: 'gpt-4o-mini',
   },
+  tts: {
+    provider: 'siliconflow', // 'siliconflow' | 'local'
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    apiKey: '',
+    model: 'FunAudioLLM/CosyVoice2-0.5B',
+    defaultVoice: 'FunAudioLLM/CosyVoice2-0.5B:claire',
+    speed: 1.0,
+    gain: 0,
+  },
   stock: {
     pexelsApiKey: '',
     pixabayApiKey: '',
@@ -81,6 +90,7 @@ export function loadConfig() {
       paths: { ...DEFAULT_CONFIG.paths, ...(raw.paths || {}) },
       preferences: { ...DEFAULT_CONFIG.preferences, ...(raw.preferences || {}) },
       ai: { ...DEFAULT_CONFIG.ai, ...(raw.ai || {}) },
+      tts: { ...DEFAULT_CONFIG.tts, ...(raw.tts || {}) },
       stock: { ...DEFAULT_CONFIG.stock, ...(raw.stock || {}) },
     };
     ensureAllStorageDirs(merged);

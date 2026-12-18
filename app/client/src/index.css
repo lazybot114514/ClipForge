@@ -440,6 +440,52 @@ select.field { padding-right: 6px; }
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 3px 14px rgba(70, 227, 210, 0.36);
 }
 .cf-lite-cta:active:not(:disabled) { transform: scale(0.95); }
+
+/* ================= Text-to-Speech (文字转朗读 & 声音克隆) ================= */
+.tts-panel { display: flex; flex-direction: column; gap: 12px; }
+.tts-key-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,0.04);
+  border: 1px solid var(--seam); font-size: 12px;
+}
+.tts-key-status { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--sub); }
+.tts-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--quiet); flex: none; }
+.tts-dot.on { background: var(--active); box-shadow: 0 0 8px rgba(70, 227, 210, 0.55); }
+.tts-drawer {
+  padding: 10px; border-radius: 8px; background: var(--sunken); border: 1px solid var(--seam);
+}
+.tts-block {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 11px; border-radius: 9px; background: rgba(255,255,255,0.025);
+  border: 1px solid var(--seam);
+}
+.tts-block h3 { font-size: 13px; color: var(--ink); }
+.tts-speed-row { display: flex; align-items: center; gap: 10px; padding-top: 2px; font-size: 12.5px; }
+.tts-check {
+  display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--sub); cursor: pointer;
+}
+.tts-check input { accent-color: var(--active); }
+.tts-custom-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.tts-voice-chip {
+  display: inline-flex; align-items: center; gap: 2px; max-width: 100%;
+  padding: 2px 4px 2px 8px; border-radius: 999px;
+  background: rgba(255,255,255,0.055); border: 1px solid var(--seam);
+  font-size: 12px; color: var(--sub);
+}
+.tts-voice-chip.active {
+  background: var(--active-dim); border-color: rgba(70, 227, 210, 0.45); color: var(--active);
+}
+.tts-voice-pick {
+  display: inline-flex; align-items: center; gap: 5px; background: transparent; border: none;
+  padding: 2px 4px 2px 0; min-width: 0; max-width: 140px; color: inherit;
+}
+.tts-voice-act {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; border-radius: 50%; background: transparent; border: none; color: var(--sub);
+}
+.tts-voice-act:hover { background: rgba(255,255,255,0.1); color: var(--ink); }
+.tts-voice-act.danger:hover { background: rgba(255,142,133,0.16); color: var(--danger); }
+.tts-clone-form { display: flex; flex-direction: column; gap: 8px; }
 @media (max-width: 1230px) { :root { --pad: 13px; } }
 @media (max-height: 735px) { :root { --bar: 42px; } }
 @media (min-width: 1820px) { :root { --pad: 21px; --bar: 52px; font-size: 15px; } }

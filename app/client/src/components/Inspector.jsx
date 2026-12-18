@@ -1,12 +1,12 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AudioLines, Clock3, Film, FlipHorizontal2, FlipVertical2, Image, Lock, Music2, RotateCcw,
-  Scissors, Snowflake, Type, Wand2,
+  AudioLines, Clock3, Film, FlipHorizontal2, FlipVertical2, Image, Loader2, Lock, Music2, Play, RotateCcw,
+  Scissors, Snowflake, Square, Type, Volume2, Wand2,
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import { useEditorStore } from '../store/useEditorStore.js';
 import { durationOf, findSelection } from '../utils/editor.js';
-import { formatTimecode } from '../utils/timecode.js';
+import { apiRequest, formatTimecode } from '../utils/timecode.js';
 import PrecisionSlider from './PrecisionSlider.jsx';
 import { AspectPicker, FpsPicker, IconButton, Switch } from './Controls.jsx';
 
@@ -79,6 +79,117 @@ function Section({ title, reset, children }) {
 
 function ColorField({ label, value, onChange }) {
   return <label className="swatch-control">{label}<input aria-label={label} type="color" value={value} onChange={e => onChange(e.target.value)}/></label>;
+}
+
+function TextTtsQuickBar({ project, clip }) {
+  const { config, pushToast, saveConfig, refreshStorage } = useEditorStore(useShallow(s => ({
+    config: s.config, pushToast: s.pushToast, saveConfig: s.saveConfig, refreshStorage: s.refreshStorage,
+  })));
+  const [voicesData, setVoicesData] = useState(null);
+  const [voice, setVoice] = useState(config?.tts?.defaultVoice || 'FunAudioLLM/CosyVoice2-0.5B:claire');
+  const [speed, setSpeed] = useState(Number(config?.tts?.speed || 1.0));
+  const [busy, setBusy] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  const audioRef = useRef(null);
+
+  useEffect(() => {
+    let alive = true;
+    apiRequest('/api/tts/voices').then((res) => {
+      if (!alive) return;
+      setVoicesData(res);
+      if (!res.hasSiliconFlowKey) setVoice('local:zh-default');
+      else if (res.custom?.length && !config?.tts?.defaultVoice) setVoice(res.custom[0].id);
+    }).catch(() => {});
+    return () => {
+      alive = false;
+      if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; }
+    };
+  }, []);
+
+  const content = (clip?.text?.content || '').trim();
+
+  const preview = async () => {
+    if (playing && audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+      setPlaying(false);
+      return;
+    }
+    if (!content) return;
+    setPlaying(true);
+    try {
+      const r = await fetch('/api/tts/preview', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: content.slice(0, 80), voice, speed }),
+      });
+      if (!r.ok) {
+        const e = await r.json().catch(() => ({}));
+        throw new Error(e.error || `HTTP ${r.status}`);
+      }
+      const url = URL.createObjectURL(await r.blob());
+      const a = new Audio(url);
+      audioRef.current = a;
+      a.onended = () => { URL.revokeObjectURL(url); setPlaying(false); audioRef.current = null; };
+      a.onerror = () => { URL.revokeObjectURL(url); setPlaying(false); audioRef.current = null; };
+      await a.play();
+    } catch (err) {
+      setPlaying(false);
+      pushToast(err.message, 'error');
+    }
+  };
+
+  const speakToTrack = async () => {
+    if (!project || !clip || !content) return;
+    setBusy(true);
+    try {
+      const res = await apiRequest(`/api/projects/${project.id}/tts/speak`, {
+        method: 'POST',
+        body: { clipId: clip.id, text: content, voice, speed, syncSubtitleDuration: true },
+      });
+      useEditorStore.setState({ project: res.project });
+      refreshStorage();
+      pushToast(`文字转朗读完成 (${res.media.duration.toFixed(1)}s)，已对齐入「人声 A1」轨`, 'gold');
+    } catch (err) {
+      pushToast(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const hasSf = Boolean(voicesData?.hasSiliconFlowKey || config?.tts?.hasApiKey);
+  return <Section title="文字转朗读 (AI 配音)">
+    <div className="flex gap-2">
+      <select className="field flex-1" aria-label="选择朗读音色" value={voice}
+        onChange={(e) => { setVoice(e.target.value); saveConfig({ tts: { defaultVoice: e.target.value, speed } }); }}>
+        {(voicesData?.custom || []).length > 0 && (
+          <optgroup label="★ 我的克隆音色">
+            {voicesData.custom.map((v) => <option key={v.id} value={v.id}>[克隆] {v.customName}</option>)}
+          </optgroup>
+        )}
+        <optgroup label={hasSf ? '硅基流动 CosyVoice2' : '硅基流动 (需填 Key)'}>
+          {(voicesData?.presets || []).map((v) => <option key={v.id} value={v.id} disabled={!hasSf}>{v.name}</option>)}
+        </optgroup>
+        <optgroup label="免 Key 离线保底">
+          <option value="local:zh-default">本机离线语音</option>
+        </optgroup>
+      </select>
+      <select className="field" style={{ width: 82 }} aria-label="朗读语速" value={speed}
+        onChange={(e) => { const sp = Number(e.target.value); setSpeed(sp); saveConfig({ tts: { defaultVoice: voice, speed: sp } }); }}>
+        {[0.8, 0.9, 1.0, 1.1, 1.25, 1.5].map((sp) => <option key={sp} value={sp}>{sp.toFixed(sp === 1 ? 1 : 2)}×</option>)}
+      </select>
+    </div>
+    <div className="control-pair mt-2">
+      <button type="button" className="btn slim" disabled={!content || busy} onClick={preview}>
+        {playing ? <Square size={14} fill="currentColor"/> : <Play size={14} fill="currentColor"/>}
+        {playing ? '停止' : '试听'}
+      </button>
+      <button type="button" className="btn main slim" disabled={!content || busy} onClick={speakToTrack}>
+        {busy ? <Loader2 size={14} className="animate-spin"/> : <Volume2 size={15}/>}
+        {busy ? '合成中…' : '朗读此字幕'}
+      </button>
+    </div>
+  </Section>;
 }
 
 function ClipInspector({ project, clip, track, executeActions }) {
@@ -208,26 +319,29 @@ function ClipInspector({ project, clip, track, executeActions }) {
             </div>
           </Section>
         </>}
-        {current === 'text' && <Section title="字幕内容">
-          <textarea data-caption-input className="field" rows={3} value={tx.content || ''} aria-label="字幕内容"
-            onChange={e => patch(c => {c.text.content = e.target.value; c.name = e.target.value.slice(0,14) || '字幕';})}/>
-          <div className="control-pair text-options">
-            <label>字体<select className="field" value={tx.fontFamily || 'Microsoft YaHei'} onChange={e => patchGroup('text',{fontFamily:e.target.value})}>
-              <option value="Microsoft YaHei">微软雅黑</option><option value="SimHei">黑体</option><option value="KaiTi">楷体</option>
-              <option value="SimSun">宋体</option><option value="Consolas">Consolas</option>
-            </select></label>
-            <label>入场动效<select className="field" value={tx.animation || 'none'} onChange={e => patchGroup('text',{animation:e.target.value})}>
-              <option value="none">无动效</option><option value="fade">柔和渐显</option><option value="pop">弹入</option>
-              <option value="slideup">向上滑入</option><option value="typewriter">打字机</option>
-            </select></label>
-          </div>
-          <div className="control-pair">
-            <ColorField label="字色" value={tx.color || '#ffffff'} onChange={v => patchGroup('text',{color:v})}/>
-            <ColorField label="描边色" value={tx.strokeColor || '#000000'} onChange={strokeColor => patchGroup('text',{strokeColor})}/>
-          </div>
-          {controls('text',textStyle)}
-          <button className="btn w-full mt-2" onClick={applyText}><Wand2 size={16}/>应用样式到全部字幕</button>
-        </Section>}
+        {current === 'text' && <>
+          <Section title="字幕内容">
+            <textarea data-caption-input className="field" rows={3} value={tx.content || ''} aria-label="字幕内容"
+              onChange={e => patch(c => {c.text.content = e.target.value; c.name = e.target.value.slice(0,14) || '字幕';})}/>
+            <div className="control-pair text-options">
+              <label>字体<select className="field" value={tx.fontFamily || 'Microsoft YaHei'} onChange={e => patchGroup('text',{fontFamily:e.target.value})}>
+                <option value="Microsoft YaHei">微软雅黑</option><option value="SimHei">黑体</option><option value="KaiTi">楷体</option>
+                <option value="SimSun">宋体</option><option value="Consolas">Consolas</option>
+              </select></label>
+              <label>入场动效<select className="field" value={tx.animation || 'none'} onChange={e => patchGroup('text',{animation:e.target.value})}>
+                <option value="none">无动效</option><option value="fade">柔和渐显</option><option value="pop">弹入</option>
+                <option value="slideup">向上滑入</option><option value="typewriter">打字机</option>
+              </select></label>
+            </div>
+            <div className="control-pair">
+              <ColorField label="字色" value={tx.color || '#ffffff'} onChange={v => patchGroup('text',{color:v})}/>
+              <ColorField label="描边色" value={tx.strokeColor || '#000000'} onChange={strokeColor => patchGroup('text',{strokeColor})}/>
+            </div>
+            {controls('text',textStyle)}
+            <button className="btn w-full mt-2" onClick={applyText}><Wand2 size={16}/>应用样式到全部字幕</button>
+          </Section>
+          <TextTtsQuickBar project={project} clip={clip} />
+        </>}
       </fieldset>
     </div>
   </>;
