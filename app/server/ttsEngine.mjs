@@ -3,6 +3,8 @@ import path from 'node:path';
 import { runProcess } from './ffmpeg.mjs';
 import { ENGINE_PATHS, ensureDir, loadConfig } from './paths.mjs';
 
+const httpFetch = (...args) => (globalThis.__clipforgeNetFetch || globalThis.fetch)(...args);
+
 export const DEFAULT_SF_TTS_BASE = 'https://api.siliconflow.cn/v1';
 export const DEFAULT_SF_TTS_MODEL = 'FunAudioLLM/CosyVoice2-0.5B';
 
@@ -40,7 +42,7 @@ export async function listCustomSiliconFlowVoices(cfg = loadConfig()) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 6000);
   try {
-    const res = await fetch(`${tts.baseUrl}/audio/voice/list`, {
+    const res = await httpFetch(`${tts.baseUrl}/audio/voice/list`, {
       headers: { Authorization: `Bearer ${tts.apiKey}` },
       signal: controller.signal,
     });
@@ -131,7 +133,7 @@ async function synthesizeSiliconFlow({ text, voice, speed = 1.0, gain = 0, model
   const timer = setTimeout(() => controller.abort(), 45000);
   let rawBuf;
   try {
-    const res = await fetch(`${tts.baseUrl}/audio/speech`, {
+    const res = await httpFetch(`${tts.baseUrl}/audio/speech`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${tts.apiKey}`,
@@ -268,7 +270,7 @@ export async function cloneSiliconFlowVoice({
     fs.rmSync(normPath, { force: true });
   }
 
-  const res = await fetch(`${tts.baseUrl}/uploads/audio/voice`, {
+  const res = await httpFetch(`${tts.baseUrl}/uploads/audio/voice`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${tts.apiKey}`,
@@ -307,7 +309,7 @@ export async function deleteSiliconFlowVoice({ uri, cfg = loadConfig() }) {
   const tts = getTtsConfig(cfg);
   if (!tts.apiKey) throw new Error('未配置硅基流动 API Key');
   if (!uri) throw new Error('缺少音色 URI');
-  const res = await fetch(`${tts.baseUrl}/audio/voice/deletions`, {
+  const res = await httpFetch(`${tts.baseUrl}/audio/voice/deletions`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${tts.apiKey}`,

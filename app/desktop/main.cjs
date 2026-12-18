@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, shell, dialog, session } = require('electron');
+const { app, BrowserWindow, Menu, shell, dialog, session, net: electronNet } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -108,11 +108,23 @@ function isPortFree(port) {
   });
 }
 
+const REQUIRED_ENGINE_VERSION = '1.2.0';
+
 function isClipForgeOnPort(port) {
   return new Promise((resolve) => {
     const req = http.get(`http://127.0.0.1:${port}/api/health`, (res) => {
-      res.resume();
-      resolve(res.statusCode === 200);
+      let body = '';
+      res.on('data', (chunk) => { body += chunk.toString(); });
+      res.on('end', () => {
+        if (res.statusCode !== 200) return resolve(false);
+        try {
+          const j = JSON.parse(body);
+          // Only reuse an existing server if it is the exact matching engine version (never attach to a stale old server!)
+          resolve(Boolean(j?.ok && j?.name === 'ClipForge Engine' && j?.version === REQUIRED_ENGINE_VERSION));
+        } catch {
+          resolve(false);
+        }
+      });
     });
     req.on('error', () => resolve(false));
     req.setTimeout(350, () => {
@@ -180,6 +192,12 @@ async function ensureBackendRunning() {
   const bundledFfmpegDir = app.isPackaged
     ? path.join(process.resourcesPath, 'engine', 'ffmpeg')
     : path.join(CLIPFORGE_ROOT, 'engine', 'ffmpeg');
+
+  // Inject Electron's Chromium-backed net.fetch so outbound API calls (SiliconFlow TTS, AI, Stock)
+  // automatically obey Windows system proxy & corporate root certificates!
+  if (electronNet && typeof electronNet.fetch === 'function') {
+    globalThis.__clipforgeNetFetch = (...args) => electronNet.fetch(...args);
+  }
 
   // Fast path: run Express + WS engine IN-PROCESS inside Electron Main (eliminates 2nd 199MB exe spawn & AV scan!)
   process.env.CLIPFORGE_EMBEDDED = '1';

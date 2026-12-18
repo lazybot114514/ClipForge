@@ -115,7 +115,8 @@ app.get('/api/health', async (req, res) => {
   res.json({
     ok: true,
     name: 'ClipForge Engine',
-    version: '1.1.1',
+    version: '1.2.0',
+    capabilities: ['bootstrap', 'tts', 'voice-clone'],
     rootDir: ROOT_DIR,
     hardwareEncoder: cachedHwEncoder || 'detecting',
     storage: cachedStorageStats || {
